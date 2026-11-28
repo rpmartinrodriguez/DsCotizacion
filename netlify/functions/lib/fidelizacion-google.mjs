@@ -37,6 +37,8 @@ export async function googleWallet(production){
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
  return {
   inspectClass,
+  async getLocations(){const c=await request(classPath);return {classId,reviewStatus:c.reviewStatus,locations:(c.merchantLocations||[]).map(({latitude,longitude})=>({latitude,longitude}))};},
+  async setLocations(locations){if(!production&&classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo se puede modificar la clase autorizada de pruebas.',403);await request(classPath,'PATCH',{merchantLocations:locations});return this.getLocations();},
   async createTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Creación disponible sólo para la clase de pruebas autorizada.',403);
    const existing=await inspectClass();

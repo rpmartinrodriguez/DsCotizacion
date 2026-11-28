@@ -102,6 +102,18 @@ export default async function(request,context){
    await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid});
    return json(200,{ok:true,program:config});
   }
+  if(action==='locations-get'||action==='locations-save'){
+   const wallet=await googleWallet(prod);
+   if(action==='locations-get')return json(200,{ok:true,...await wallet.getLocations()});
+   if(body.confirm!==true||!Array.isArray(body.locations)||body.locations.length>10||body.locations.some(p=>!p||!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||Math.abs(p.latitude)>90||Math.abs(p.longitude)>180))fail(400,'Confirmá y revisá las coordenadas (hasta 10 ubicaciones).');
+   const locations=body.locations.map(p=>({latitude:p.latitude,longitude:p.longitude}));
+   const result=await wallet.setLocations(locations);
+   return json(200,{ok:true,...result});
+  }
+  if(action==='push-history'){
+   const snap=await db.collection('dsLoyaltyPush'+suffix).orderBy('at','desc').limit(100).get();
+   return json(200,{ok:true,items:snap.docs.map(d=>d.data()).filter(d=>d.origin===origin).map(({card,title,message,at,status})=>({card,title,message,at,status})),limited:snap.size===100});
+  }
   if(action==='wallet-style-test'){
    if(prod||body.confirm!==true)fail(403,'Estilo disponible sólo en pruebas y con confirmación.');
    const wallet=await googleWallet(prod);return json(200,{ok:true,...await wallet.styleTestClass()});
@@ -204,18 +216,21 @@ export default async function(request,context){
   if(!status.saved)fail(409,'La tarjeta no figura guardada en Google Wallet.');
   const title=clean(body.title,80),message=clean(body.message,300);
   if(!title||!message||body.confirm!==true)fail(400,'Ingresá y confirmá el mensaje.');
-  // Reservar el cupo antes de enviar; no reintentar automáticamente un envío incierto.
+  const requestId=typeof body.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(body.requestId)?body.requestId:null;
+  const audit=db.collection('dsLoyaltyPush'+suffix).doc(requestId?hash(origin+'|'+body.id+'|'+requestId):randomBytes(20).toString('hex'));
+  // Reservar el cupo y registrar el intento en una sola transacción; no reintentar automáticamente.
   await db.runTransaction(async tx=>{
    const current=(await tx.get(ref)).data();
    const p=programSettings((await tx.get(settingsRef)).data());
+   const previous=await tx.get(audit);
+   if(previous.exists)fail(409,'Este intento ya fue registrado. Consultá el historial antes de repetirlo.');
    if(!p.promotions)fail(403,'Los avisos comerciales están desactivados.');
-   if(current?.consent!==true)fail(403,'El cliente no autorizó promociones.');
+   if(current?.origin!==origin||current?.state!=='registered'||current?.consent!==true)fail(403,'El cliente no autorizó promociones.');
    const now=Date.now(),recent=(current.pushAttempts||[]).filter(t=>t>now-86400000);
    if(recent.length>=3)fail(429,'Límite de tres intentos en 24 horas.');
    tx.set(ref,{pushAttempts:[...recent,now],lastPushAt:now,lastPushStatus:'intentado'},{merge:true});
+   tx.set(audit,{origin,card:m.card,title,message,uid,at:now,status:'intentado'});
   });
-  const audit=db.collection('dsLoyaltyPush'+suffix).doc(randomBytes(20).toString('hex'));
-  await audit.set({origin,card:m.card,title,message,uid,at:Date.now(),status:'intentado'});
   try{await wallet.notify(m.card,title,message);}
   catch(e){await audit.set({status:'error o resultado incierto'},{merge:true});await ref.set({lastPushStatus:'error o resultado incierto'},{merge:true});throw e;}
   await audit.set({status:'aceptado por Google'},{merge:true});
