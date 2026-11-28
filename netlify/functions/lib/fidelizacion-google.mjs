@@ -19,16 +19,31 @@ export async function googleWallet(production){
  const assertion=sign({iss:account.clientEmail,scope:'https://www.googleapis.com/auth/wallet_object.issuer',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600},account.privateKey);
  const auth=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(7000)});
  const token=(await auth.json()).access_token;
- if(!auth.ok||!token)throw fail('No se pudo autenticar Google Wallet.');
+ if(!auth.ok||!token)throw fail('Google no pudo autenticar la cuenta de servicio (HTTP '+auth.status+'). Revisá las credenciales de Firebase en Netlify.');
  async function request(path,method='GET',body){
   const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(7000)});
-  if(!r.ok)throw fail('Google Wallet rechazó la operación (HTTP '+r.status+').',r.status===404?404:503);
+  if(!r.ok){
+   const advice=r.status===403?' Revisá que Google Wallet API esté habilitada y la cuenta de servicio tenga acceso Desarrollador en Wallet.':r.status===400?' Revisá el identificador de clase, logo y estado de revisión.':r.status===429?' Se alcanzó una cuota de Google; reintentá más tarde.':'';
+   throw Object.assign(fail('Google Wallet rechazó la operación (HTTP '+r.status+').'+advice,r.status===404?404:503),{walletHttp:r.status});
+  }
   return r.json();
  }
+ const classPath='/loyaltyClass/'+encodeURIComponent(classId);
+ const summary=c=>({classId:c.id,programName:c.programName,reviewStatus:c.reviewStatus,issuerName:c.issuerName,background:c.hexBackgroundColor||''});
+ async function inspectClass(){try{return {exists:true,...summary(await request(classPath))};}catch(e){if(e.status===404)return {exists:false,classId};throw e;}}
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
  const values=member=>({accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{int:Number.isSafeInteger(member.stamps)?member.stamps:0}}});
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
  return {
+  inspectClass,
+  async createTestClass(){
+   if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Creación disponible sólo para la clase de pruebas autorizada.',403);
+   const existing=await inspectClass();
+   if(existing.exists)return {...existing,created:false};
+   const data={id:classId,issuerName:'Dulce Sall',programName:'Dulce Sall · Prueba',programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',accountIdLabel:'Tarjeta',reviewStatus:'UNDER_REVIEW'};
+   try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data))};}
+   catch(e){if(e.walletHttp===409)return {...await inspectClass(),created:false};throw e;}
+  },
   async issue(member,origin){
    const id=objectId(member.card);
    const obj={id,classId,state:'ACTIVE',accountId:member.card,...values(member),barcode:{type:'QR_CODE',value:member.card,alternateText:member.card}};

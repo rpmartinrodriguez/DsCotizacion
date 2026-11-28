@@ -26,7 +26,7 @@ function render(){
  if(!$('members').children.length)$('members').append(node('p','No hay registros para mostrar.'));
 }
 async function loadBirthdays(){const d=await api('birthdays');$('birthdays').replaceChildren();if(!d.people.length)$('birthdays').append(node('p','No hay cumpleaños registrados para hoy.'));for(const p of d.people)$('birthdays').append(node('p',p.name+' · '+p.birthdate.split('-').reverse().join('/')));}
-async function load(append=false){const d=await api('list',append?{after:next}:{});rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;status('');if(!append)await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}
+async function load(append=false){const d=await api('list',append?{after:next}:{});rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;status('');if(!append)await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}
 onAuthStateChanged(auth,user=>{if(user)load().catch(e=>status(e.message));else{$('admin').hidden=true;status('Iniciá sesión para continuar.');}});
 $('birthday-test').onclick=()=>run($('birthday-test'),async()=>{const d=await api('birthday-test');status(d.count===0?'No hay cumpleaños de hoy para notificar.':d.duplicate?'El aviso de hoy ya fue registrado.':'Aviso de hoy registrado; '+(d.delivered||0)+' dispositivos aceptados por FCM.');});
 $('search').oninput=render;
@@ -77,3 +77,18 @@ $('camera').onclick=async()=>{
  }catch(e){stopCamera();$('lookup-status').textContent='No se pudo abrir la cámara. Usá el DNI o lector QR.';}
 };
 window.addEventListener('pagehide',stopCamera);
+
+async function walletSetup(button,action){
+ const output=$('wallet-result');
+ if(button.disabled)return;
+ button.disabled=true;output.textContent='Consultando Google Wallet…';
+ try{
+  const d=await api(action,action==='wallet-create-test'?{confirm:true}:{});
+  if(!d.exists){output.textContent='Conexión correcta. Falta crear la plantilla: '+d.classId;return;}
+  const approved=String(d.reviewStatus||'').toUpperCase()==='APPROVED';
+  output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Lista para probar emisión.':' · Revisá el estado antes de emitir tarjetas.');
+ }catch(e){output.textContent=e.message;}
+ finally{button.disabled=false;}
+}
+$('wallet-check').onclick=()=>walletSetup($('wallet-check'),'wallet-check');
+$('wallet-create').onclick=()=>{if(confirm('¿Crear la plantilla de prueba de Dulce Sall en Google Wallet? No modifica producción.'))void walletSetup($('wallet-create'),'wallet-create-test');};

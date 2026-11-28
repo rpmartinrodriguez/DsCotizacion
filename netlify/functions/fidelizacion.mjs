@@ -93,6 +93,12 @@ export default async function(request,context){
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
   if(profile.rol!=='master')fail(403,'Sólo administradores.');
+  if(action==='wallet-check'||action==='wallet-create-test'){
+   if(action==='wallet-create-test'&&(prod||body.confirm!==true))fail(403,'Creación de plantilla sólo en pruebas y con confirmación.');
+   const wallet=await googleWallet(prod);
+   const result=action==='wallet-check'?await wallet.inspectClass():await wallet.createTestClass();
+   return json(200,{ok:true,...result});
+  }
   if(action==='counter-qr'){
    const url=origin+'/mi-tarjeta.html';
    return json(200,{ok:true,url,qr:await QRCode.toDataURL(url,{width:600,margin:4,errorCorrectionLevel:'M'})});
