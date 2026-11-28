@@ -47,7 +47,7 @@ export async function googleWallet(production){
   },
   async styleTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance.string'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.label'},{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
    return {exists:true,...summary(await request(classPath,'PATCH',style))};
   },
   async issue(member,origin,program){
