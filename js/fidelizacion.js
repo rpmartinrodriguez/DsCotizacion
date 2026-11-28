@@ -3,6 +3,7 @@ import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.1
 import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
 let rows=[],next=null,invite='',selected=null,ready=false,detail=null,stream=null,scanning=false;
+let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
 async function api(action,fields={}){
  const user=auth.currentUser;if(!user)throw Error('Iniciá sesión.');
@@ -19,20 +20,21 @@ function render(){
   if(m.state==='registered'){el.append(node('p',(m.stamps||0)+' sellos · '+(m.purchaseCount||0)+' compras'),node('p',m.dni?'DNI: '+m.dni:'Sin DNI'));const manage=node('button','Gestionar');manage.onclick=()=>run(manage,()=>openDetail(m));el.append(manage);}
   if(m.state==='registered'&&ready){
    const refresh=node('button','Consultar Wallet');refresh.onclick=()=>run(refresh,async()=>{const s=await api('refresh-google',{id:m.id});m.googleSaved=s.saved;m.googleIssued=s.issued;render();status('Estado consultado.');});el.append(refresh);
-   if(m.consent&&m.googleSaved){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · '+m.card;$('form').reset();$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
+   if(program.promotions&&m.consent&&m.googleSaved){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · '+m.card;$('form').reset();switchTab('wallet');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
   }
   $('members').append(el);
  }
  if(!$('members').children.length)$('members').append(node('p','No hay registros para mostrar.'));
 }
 async function loadBirthdays(){const d=await api('birthdays');$('birthdays').replaceChildren();if(!d.people.length)$('birthdays').append(node('p','No hay cumpleaños registrados para hoy.'));for(const p of d.people)$('birthdays').append(node('p',p.name+' · '+p.birthdate.split('-').reverse().join('/')));}
-async function load(append=false){const d=await api('list',append?{after:next}:{});rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;status('');if(!append)await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}
+async function load(append=false){const d=await api('list',append?{after:next}:{});program=d.program||program;rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;$('wallet-style').hidden=d.production;$('wallet-style').disabled=!ready;status('');if(!append){fillProgram();if(!qrLoaded)await loadQR().catch(e=>{$('qr-note').textContent=e.message;});await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}renderKpis();}
 onAuthStateChanged(auth,user=>{if(user)load().catch(e=>status(e.message));else{$('admin').hidden=true;status('Iniciá sesión para continuar.');}});
 $('birthday-test').onclick=()=>run($('birthday-test'),async()=>{const d=await api('birthday-test');status(d.count===0?'No hay cumpleaños de hoy para notificar.':d.duplicate?'El aviso de hoy ya fue registrado.':'Aviso de hoy registrado; '+(d.delivered||0)+' dispositivos aceptados por FCM.');});
 $('search').oninput=render;
 $('reload').onclick=()=>run($('reload'),()=>load());
 $('next').onclick=()=>run($('next'),()=>load(true));
-$('invite').onclick=()=>run($('invite'),async()=>{const d=await api('counter-qr');invite=d.url;$('qr').src=d.qr;$('invitation').hidden=false;status('QR permanente listo.');});
+async function loadQR(){const d=await api('counter-qr');invite=d.url;$('qr').src=d.qr;$('invitation').hidden=false;qrLoaded=true;$('qr-note').textContent='QR permanente · listo para imprimir';}
+$('invite').onclick=()=>run($('invite'),loadQR);
 $('copy').onclick=()=>run($('copy'),async()=>{await navigator.clipboard.writeText(invite);status('Enlace copiado.');});
 $('cancel').onclick=()=>{$('send').hidden=true;selected=null;};
 $('form').onsubmit=e=>{e.preventDefault();if(!selected)return;const b=e.submitter||$('form').querySelector('button');run(b,async()=>{const d=await api('send-google',{id:selected.id,title:$('title').value,message:$('message').value,confirm:$('confirm').checked});$('send').hidden=true;selected=null;await load();status(d.message);});};
@@ -40,10 +42,10 @@ $('form').onsubmit=e=>{e.preventDefault();if(!selected)return;const b=e.submitte
 const detailStatus=t=>{$('detail-status').textContent=t;};
 const money=v=>Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 function setDetail(m){
- detail=m;$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' sellos · '+(m.purchaseCount||0)+' compras · '+m.card;
+ detail=m;$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras · '+m.card;
  $('edit-name').value=m.name;$('edit-phone').value=m.phone;$('edit-dni').value=m.dni||'';$('edit-birthdate').value=m.birthdate||'';
  $('edit-birthday').checked=m.birthdayReminder;$('edit-consent').checked=m.consent;$('edit-consent').disabled=!m.consent;
- $('detail').hidden=false;rows=rows.map(r=>r.id===m.id?m:r);render();
+ $('detail').hidden=false;rows=rows.map(r=>r.id===m.id?m:r);render();renderKpis();
 }
 async function historyList(){
  if(!detail)return;const id=detail.id,d=await api('history',{id});
@@ -53,17 +55,17 @@ async function historyList(){
  if(d.limited)$('history').append(node('p','Se muestran hasta 500 movimientos.'));
  for(const v of d.items){
   const row=node('div','');row.className='loyal-row loyal-movement';
-  row.append(node('span',new Date(v.at).toLocaleString('es-AR')+' · '+v.reference+' · '+money(v.amount)+(v.reversed?' · Anulada':' · +1 sello')));
-  if(!v.reversed){const btn=node('button','Anular');btn.onclick=()=>{if(!confirm('¿Anular esta compra y quitar su sello?'))return;run(btn,async()=>{const d=await api('reverse-purchase',{id,movementId:v.id});if(detail?.id===id){setDetail(d.member);await historyList();detailStatus(walletMessage(d.wallet,'Compra anulada.'));}});};row.append(btn);}
+  row.append(node('span',new Date(v.at).toLocaleString('es-AR')+' · '+v.reference+' · '+money(v.amount)+(v.reversed?' · Anulada':' · +'+(v.stampsAwarded??1)+' sellos')));
+  if(!v.reversed){const btn=node('button','Anular');btn.onclick=()=>{if(!confirm('¿Anular esta compra y revertir los sellos que otorgó?'))return;run(btn,async()=>{const d=await api('reverse-purchase',{id,movementId:v.id});if(detail?.id===id){setDetail(d.member);await historyList();detailStatus(walletMessage(d.wallet,'Compra anulada.'));}});};row.append(btn);}
   $('history').append(row);
  }
 }
 function walletMessage(w,msg){return msg+(w==='pending'?' Google Wallet pendiente de sincronizar.':w==='updated'?' Google Wallet actualizado.':'');}
-async function openDetail(m){setDetail(m);$('purchase-form').reset();detailStatus('');await historyList();$('detail').scrollIntoView({behavior:'smooth',block:'start'});}
-async function lookup(value){$('lookup-status').textContent='Buscando…';try{const d=await api('lookup',{value});$('lookup-status').textContent='Cliente encontrado.';await openDetail(d.member);}catch(e){$('lookup-status').textContent=e.message;}}
+async function openDetail(m){if(tab!=='clients'&&tab!=='purchases')switchTab('purchases');const holder=document.querySelector('[data-loyal-pane="'+tab+'"]');holder.append($('detail'));setDetail(m);$('purchase-form').reset();detailStatus('');await historyList();$('detail').scrollIntoView({behavior:'smooth',block:'start'});}
+async function lookup(value){switchTab('purchases');$('lookup-status').textContent='Buscando…';try{const d=await api('lookup',{value});$('lookup-status').textContent='Cliente encontrado.';await openDetail(d.member);}catch(e){$('lookup-status').textContent=e.message;}}
 $('lookup-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('lookup-form').querySelector('button'),()=>lookup($('lookup').value));};
 $('close-detail').onclick=()=>{$('detail').hidden=true;detail=null;};
-$('purchase-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('purchase-form').querySelector('button'),async()=>{const d=await api('purchase',{id,reference:$('reference').value,amount:Number($('amount').value)});if(detail?.id!==id)return;setDetail(d.member);$('purchase-form').reset();await historyList();detailStatus(walletMessage(d.wallet,'Compra registrada. +1 sello.'));});};
+$('purchase-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('purchase-form').querySelector('button'),async()=>{const d=await api('purchase',{id,reference:$('reference').value,amount:Number($('amount').value)});if(detail?.id!==id)return;setDetail(d.member);$('purchase-form').reset();await historyList();detailStatus(walletMessage(d.wallet,'Compra registrada. Sellos actualizados.'));updateEarned();});};
 $('edit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('edit-form').querySelector('button'),async()=>{const d=await api('edit-member',{id,name:$('edit-name').value,phone:$('edit-phone').value,dni:$('edit-dni').value,birthdate:$('edit-birthdate').value,birthdayReminder:$('edit-birthday').checked,consent:$('edit-consent').checked});if(detail?.id!==id)return;setDetail(d.member);await loadBirthdays();detailStatus(walletMessage(d.wallet,'Datos guardados.'));});};
 $('history-reload').onclick=()=>run($('history-reload'),historyList);
 $('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus(d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'No se pudo sincronizar; revisá configuración.':'Tarjeta Google Wallet aún no emitida.');});
@@ -83,7 +85,7 @@ async function walletSetup(button,action){
  if(button.disabled)return;
  button.disabled=true;output.textContent='Consultando Google Wallet…';
  try{
-  const d=await api(action,action==='wallet-create-test'?{confirm:true}:{});
+  const d=await api(action,action==='wallet-create-test'||action==='wallet-style-test'?{confirm:true}:{});
   if(!d.exists){output.textContent='Conexión correcta. Falta crear la plantilla: '+d.classId;return;}
   const approved=String(d.reviewStatus||'').toUpperCase()==='APPROVED';
   output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Lista para probar emisión.':' · Revisá el estado antes de emitir tarjetas.');
@@ -92,3 +94,33 @@ async function walletSetup(button,action){
 }
 $('wallet-check').onclick=()=>walletSetup($('wallet-check'),'wallet-check');
 $('wallet-create').onclick=()=>{if(confirm('¿Crear la plantilla de prueba de Dulce Sall en Google Wallet? No modifica producción.'))void walletSetup($('wallet-create'),'wallet-create-test');};
+
+const adminRoot=$('admin');
+const walletPanel=$('config').closest('section'),birthPanel=$('birthdays').closest('section'),purchasePanel=$('lookup').closest('section'),clientPanel=$('members').closest('section');
+const qrPanel=node('section','');qrPanel.className='loyal-panel loyal-fixed-qr';const qrTitle=node('h2','Registro · QR del mostrador');qrPanel.append(qrTitle);const qrNote=node('p','Cargando QR permanente…');qrNote.id='loyal-qr-note';qrNote.className='loyal-muted';qrPanel.append(qrNote,$('invitation'),$('invite'));
+adminRoot.insertBefore(qrPanel,adminRoot.querySelector('.loyal-tabs'));
+const panes={summary:[$('overview'),birthPanel],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('send')],settings:[$('settings')]};
+for(const [name,sections] of Object.entries(panes)){const div=node('div','');div.className='loyal-pane';div.dataset.loyalPane=name;for(const s of sections)div.append(s);adminRoot.append(div);}
+function switchTab(name){
+ if(!panes[name])name='summary';if(name!=='purchases')stopCamera();tab=name;
+ for(const p of adminRoot.querySelectorAll('[data-loyal-pane]'))p.hidden=p.dataset.loyalPane!==name;
+ for(const b of adminRoot.querySelectorAll('[data-loyal-tab]')){b.classList.toggle('active',b.dataset.loyalTab===name);b.setAttribute('aria-pressed',String(b.dataset.loyalTab===name));}
+ if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
+ if(name==='settings')drawPreview();
+}
+for(const b of adminRoot.querySelectorAll('[data-loyal-tab]'))b.onclick=()=>switchTab(b.dataset.loyalTab);
+switchTab('summary');
+function renderKpis(){
+ const active=rows.filter(m=>m.state==='registered');$('kpis').replaceChildren();
+ for(const [name,value] of [['Clientes',active.length],['Tarjetas guardadas (consultadas)',active.filter(m=>m.googleSaved).length],['Sellos',active.reduce((s,m)=>s+(m.stamps||0),0)],['Compras',active.reduce((s,m)=>s+(m.purchaseCount||0),0)]]){const x=node('div','');x.append(node('strong',String(value)),node('span',name));$('kpis').append(x);}
+ $('kpi-note').textContent=next?'Indicadores de los clientes cargados; hay más páginas.':'Indicadores de los registros cargados en este entorno.';
+}
+function fillProgram(){for(const [id,key] of [['goal','goal'],['reward','reward'],['mode','mode'],['minimum','minimum'],['per','perAmount']])$(id).value=program[key];$('program-birthdays').checked=program.birthdays;$('program-promotions').checked=program.promotions;drawPreview();updateEarned();}
+function readProgram(){return {goal:Number($('goal').value),reward:$('reward').value.trim(),mode:$('mode').value,minimum:Number($('minimum').value),perAmount:Number($('per').value),birthdays:$('program-birthdays').checked,promotions:$('program-promotions').checked};}
+function drawPreview(){const p=readProgram(),goal=Math.min(100,Math.max(1,p.goal||10)),n=Math.min(3,goal);$('per-label').hidden=p.mode!=='amount';$('preview-count').textContent=n+' / '+goal+' sellos';$('preview-dots').replaceChildren();for(let i=0;i<goal;i++){const x=node('span',i<n?'✓':'');x.className=i<n?'filled':'';$('preview-dots').append(x);}$('preview-text').textContent=n===goal?'Objetivo alcanzado':('Te faltan '+(goal-n)+' sellos'+(p.reward?' para '+p.reward:'.'));}
+$('program-form').oninput=drawPreview;
+$('program-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('program-form').querySelector('button'),async()=>{const d=await api('program-save',{program:readProgram()});program=d.program;fillProgram();render();$('program-status').textContent='Ajustes guardados. Los pases ya emitidos se actualizan al sincronizar cada cliente o registrar su próxima compra.';});};
+function updateEarned(){const a=Number($('amount').value);const n=a<=0||a<program.minimum?0:program.mode==='amount'?Math.min(1000,Math.floor(Math.round(a*100)/Math.round(program.perAmount*100))):1;$('earned').textContent='Sellos de esta compra: '+n;}
+$('amount').oninput=updateEarned;
+$('print').onclick=()=>{if(qrLoaded){document.body.classList.add('loyal-print');window.print();document.body.classList.remove('loyal-print');}};
+$('wallet-style').onclick=()=>{if(confirm('¿Actualizar el diseño de la plantilla de prueba? Google puede volver a revisarla. No se cambia el identificador.'))void walletSetup($('wallet-style'),'wallet-style-test');};

@@ -1,3 +1,4 @@
+import {defaults,progress} from './fidelizacion-program.mjs';
 import {createSign} from 'node:crypto';
 import {readServiceAccount} from './push-admin.mjs';
 const base='https://walletobjects.googleapis.com/walletobjects/v1';
@@ -32,7 +33,7 @@ export async function googleWallet(production){
  const summary=c=>({classId:c.id,programName:c.programName,reviewStatus:c.reviewStatus,issuerName:c.issuerName,background:c.hexBackgroundColor||''});
  async function inspectClass(){try{return {exists:true,...summary(await request(classPath))};}catch(e){if(e.status===404)return {exists:false,classId};throw e;}}
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
- const values=member=>({accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{int:Number.isSafeInteger(member.stamps)?member.stamps:0}}});
+ const values=(member,p=defaults)=>{const n=Number.isSafeInteger(member.stamps)?member.stamps:0;return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:[{id:'ds_progress',header:'Tu progreso',body:progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}]};};
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
  return {
   inspectClass,
@@ -44,18 +45,23 @@ export async function googleWallet(production){
    try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data))};}
    catch(e){if(e.walletHttp===409)return {...await inspectClass(),created:false};throw e;}
   },
-  async issue(member,origin){
+  async styleTestClass(){
+   if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance.string'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
+   return {exists:true,...summary(await request(classPath,'PATCH',style))};
+  },
+  async issue(member,origin,program){
    const id=objectId(member.card);
-   const obj={id,classId,state:'ACTIVE',accountId:member.card,...values(member),barcode:{type:'QR_CODE',value:member.card,alternateText:member.card}};
+   const obj={id,classId,state:'ACTIVE',accountId:member.card,...values(member,program),barcode:{type:'QR_CODE',value:member.card,alternateText:member.card}};
    let existing;
    try{existing=await request(path(member.card));}catch(e){if(e.status!==404)throw e;}
    if(!existing)await request('/loyaltyObject','POST',obj);
    else if(existing.classId!==classId)throw fail('La tarjeta pertenece a otra clase.');
-   else await request(path(member.card),'PATCH',values(member));
+   else await request(path(member.card),'PATCH',values(member,program));
    const jwt=sign({iss:account.clientEmail,aud:'google',typ:'savetowallet',iat:now,origins:[new URL(origin).hostname],payload:{loyaltyObjects:[{id}]}},account.privateKey);
    return 'https://pay.google.com/gp/v/save/'+jwt;
   },
-  update:member=>request(path(member.card),'PATCH',values(member)),
+  update:(member,program)=>request(path(member.card),'PATCH',values(member,program)),
   status:async card=>{try{const o=await request(path(card));return {issued:true,saved:o.hasUsers===true};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
   async notify(card,title,body){
    return request(path(card)+'/addMessage','POST',{message:{header:title,body,messageType:'TEXT_AND_NOTIFY'}});

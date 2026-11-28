@@ -1,4 +1,5 @@
-import {dispatchOnce} from './push-admin.mjs';
+import {programRef,programSettings} from './fidelizacion-program.mjs';
+import {hash,dispatchOnce} from './push-admin.mjs';
 const localDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'});
 export function argentinaDate(now=new Date()){
  const parts=Object.fromEntries(localDate.formatToParts(now).map(x=>[x.type,x.value]));
@@ -21,6 +22,8 @@ export async function birthdays(svc,origin,production,day=argentinaDate()){
  return batches.flatMap(s=>s.docs).map(d=>d.data()).filter(m=>m.origin===origin&&m.state==='registered'&&m.birthdayReminder===true&&validBirthdate(m.birthdate)&&birthdayKeys(day).includes(m.birthdate.slice(5))).map(m=>({name:m.name,card:m.card,birthdate:m.birthdate}));
 }
 export async function remindBirthdays(svc,origin,production){
+ const config=programSettings((await programRef(svc.db,origin,production,hash).get()).data());
+ if(!config.birthdays)return {count:0,disabled:true};
  const day=argentinaDate(),people=await birthdays(svc,origin,production,day);
  if(!people.length)return {count:0};
  const n=people.length;
