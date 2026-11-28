@@ -219,7 +219,7 @@ export default async function(request,context){
   const requestId=typeof body.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(body.requestId)?body.requestId:null;
   const audit=db.collection('dsLoyaltyPush'+suffix).doc(requestId?hash(origin+'|'+body.id+'|'+requestId):randomBytes(20).toString('hex'));
   // Reservar el cupo y registrar el intento en una sola transacción; no reintentar automáticamente.
-  await db.runTransaction(async tx=>{
+  const sentAt=await db.runTransaction(async tx=>{
    const current=(await tx.get(ref)).data();
    const p=programSettings((await tx.get(settingsRef)).data());
    const previous=await tx.get(audit);
@@ -230,11 +230,25 @@ export default async function(request,context){
    if(recent.length>=3)fail(429,'Límite de tres intentos en 24 horas.');
    tx.set(ref,{pushAttempts:[...recent,now],lastPushAt:now,lastPushStatus:'intentado'},{merge:true});
    tx.set(audit,{origin,card:m.card,title,message,uid,at:now,status:'intentado'});
+   return now;
   });
-  try{await wallet.notify(m.card,title,message);}
+  try{await wallet.notify(m.card,title,message,'ds_'+audit.id,sentAt);}
   catch(e){await audit.set({status:'error o resultado incierto'},{merge:true});await ref.set({lastPushStatus:'error o resultado incierto'},{merge:true});throw e;}
-  await audit.set({status:'aceptado por Google'},{merge:true});
-  await ref.set({lastPushStatus:'aceptado por Google'},{merge:true});
-  return json(200,{ok:true,message:'Google aceptó el mensaje. La entrega al dispositivo no está confirmada.'});
+  // No repetir addMessage si falla el destacado: la aceptación del aviso ya es independiente.
+  let highlighted=false;
+  try{
+   await audit.set({status:'aceptado por Google'},{merge:true});
+   await db.runTransaction(async tx=>{
+    const current=(await tx.get(ref)).data();
+    if(!current||current.origin!==origin)return;
+    const patch={};
+    if(current.lastPushAt===sentAt)patch.lastPushStatus='aceptado por Google';
+    if(current.consent===true&&(!current.latestWalletNotice||current.latestWalletNotice.at<=sentAt))patch.latestWalletNotice={title,message,at:sentAt,id:audit.id};
+    if(Object.keys(patch).length)tx.set(ref,patch,{merge:true});
+   });
+   const current=(await ref.get()).data(),p=programSettings((await settingsRef.get()).data());
+   if(current?.consent===true&&current.latestWalletNotice){await wallet.update(current,p);highlighted=true;}
+  }catch(e){console.warn('wallet latest notice sync',e.walletHttp||e.status||'error');}
+  return json(200,{ok:true,highlighted,message:'Google aceptó el mensaje. '+(highlighted?'Último aviso actualizado en la tarjeta. ':'Destacado pendiente; sincronizá la tarjeta sin reenviar. ')+'La entrega al dispositivo no está confirmada.'});
  }catch(e){console.error('fidelizacion',{status:e.status||500});return json(e.status||503,{ok:false,message:e.status?e.message:'No se pudo completar la operación. Revisá la conexión o configuración.'});}
 }

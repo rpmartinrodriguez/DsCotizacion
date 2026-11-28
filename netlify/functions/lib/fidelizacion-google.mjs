@@ -21,11 +21,15 @@ export async function googleWallet(production){
  const auth=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(7000)});
  const token=(await auth.json()).access_token;
  if(!auth.ok||!token)throw fail('Google no pudo autenticar la cuenta de servicio (HTTP '+auth.status+'). Revisá las credenciales de Firebase en Netlify.');
- async function request(path,method='GET',body){
+ async function request(path,method='GET',body,{locationDiagnostic=false}={}){
   const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(7000)});
   if(!r.ok){
    const advice=r.status===403?' Revisá que Google Wallet API esté habilitada y la cuenta de servicio tenga acceso Desarrollador en Wallet.':r.status===400?' Revisá el identificador de clase, logo y estado de revisión.':r.status===429?' Se alcanzó una cuota de Google; reintentá más tarde.':'';
-   throw Object.assign(fail('Google Wallet rechazó la operación (HTTP '+r.status+').'+advice,r.status===404?404:503),{walletHttp:r.status});
+   let diagnostic='';
+   if(locationDiagnostic){
+    try{const p=await r.json();const msg=String(p?.error?.message||'').replace(/https?:\/\/\S+/g,'[enlace]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[correo]').replace(/\b(?:Bearer\s+)?[A-Za-z0-9_-]{50,}(?:\.[A-Za-z0-9_-]+)*/g,'[dato protegido]').replace(/[\r\n]+/g,' ').slice(0,500);if(msg)diagnostic=' Detalle de Google: '+msg;}catch{}
+   }
+   throw Object.assign(fail('Google Wallet rechazó la operación (HTTP '+r.status+').'+(diagnostic||advice),r.status===404?404:503),{walletHttp:r.status});
   }
   return r.json();
  }
@@ -33,12 +37,20 @@ export async function googleWallet(production){
  const summary=c=>({classId:c.id,programName:c.programName,reviewStatus:c.reviewStatus,issuerName:c.issuerName,background:c.hexBackgroundColor||''});
  async function inspectClass(){try{return {exists:true,...summary(await request(classPath))};}catch(e){if(e.status===404)return {exists:false,classId};throw e;}}
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
- const values=(member,p=defaults)=>{const n=Number.isSafeInteger(member.stamps)?member.stamps:0;return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:[{id:'ds_progress',header:'Tu progreso',body:progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}]};};
+ const values=(member,p=defaults)=>{
+  const n=Number.isSafeInteger(member.stamps)?member.stamps:0,latest=member.latestWalletNotice;
+  const modules=[{id:'ds_progress',header:'Tu progreso',body:progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}];
+  if(latest?.title&&latest?.message&&Number.isFinite(latest.at)&&member.consent===true){
+   const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
+   modules.unshift({id:'ds_latest_notice',header:'Último aviso · '+date,body:('Dulce Sall · '+latest.title+' — '+latest.message).slice(0,500)});
+  }
+  return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules};
+ };
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
  return {
   inspectClass,
   async getLocations(){const c=await request(classPath);return {classId,reviewStatus:c.reviewStatus,locations:(c.merchantLocations||[]).map(({latitude,longitude})=>({latitude,longitude}))};},
-  async setLocations(locations){if(!production&&classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo se puede modificar la clase autorizada de pruebas.',403);await request(classPath,'PATCH',{merchantLocations:locations});return this.getLocations();},
+  async setLocations(locations){if(!production&&classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo se puede modificar la clase autorizada de pruebas.',403);await request(classPath,'PATCH',{merchantLocations:locations,reviewStatus:'UNDER_REVIEW'},{locationDiagnostic:true});return this.getLocations();},
   async createTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Creación disponible sólo para la clase de pruebas autorizada.',403);
    const existing=await inspectClass();
@@ -49,7 +61,7 @@ export async function googleWallet(production){
   },
   async styleTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.label'},{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.label'},{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
    return {exists:true,...summary(await request(classPath,'PATCH',style))};
   },
   async issue(member,origin,program){
@@ -65,8 +77,10 @@ export async function googleWallet(production){
   },
   update:(member,program)=>request(path(member.card),'PATCH',values(member,program)),
   status:async card=>{try{const o=await request(path(card));return {issued:true,saved:o.hasUsers===true};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
-  async notify(card,title,body){
-   return request(path(card)+'/addMessage','POST',{message:{header:title,body,messageType:'TEXT_AND_NOTIFY'}});
+  async notify(card,title,body,id,at){
+   const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+   const header='Dulce Sall · '+title;
+   return request(path(card)+'/addMessage','POST',{message:{id,header,body:date+' · '+body,messageType:'TEXT_AND_NOTIFY'}});
   }
  };
 }
