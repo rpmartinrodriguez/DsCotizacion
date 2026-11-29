@@ -133,7 +133,7 @@ export function createRestServices(service){
                 tx=(await request(base+':beginTransaction','POST',{options:{readWrite:{}}})).transaction;
                 if(!tx)throw error('TRANSACTION_MISSING','No se pudo iniciar la transacción.');
                 const writes=[];
-                const result=await fn({get:ref=>ref.get(tx),set:(ref,data,opts)=>{writes.push(writeFor(ref,data,Boolean(opts?.merge)));}});
+                const result=await fn({get:ref=>ref.get(tx),set:(ref,data,opts)=>{writes.push(writeFor(ref,data,Boolean(opts?.merge)));},update:(ref,data)=>{writes.push(writeFor(ref,data,true,true));},delete:ref=>{writes.push({delete:ref.name});}});
                 if(writes.length)await commit(writes,tx);
                 else await request(base+':rollback','POST',{transaction:tx});
                 return result;

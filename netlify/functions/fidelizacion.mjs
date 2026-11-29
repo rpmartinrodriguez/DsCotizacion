@@ -1,3 +1,4 @@
+import {rewardCheckout,deleteLinkedSale} from './lib/fidelizacion-pos-reward.mjs';
 import {appleStatus,appleConfig,syncApple} from './lib/fidelizacion-apple.mjs';
 import {randomBytes} from 'node:crypto';
 import QRCode from 'qrcode';
@@ -43,7 +44,7 @@ export default async function(request,context){
   if(!prod&&!/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin))fail(403,'Origen no autorizado.');
   if(request.headers.get('origin')!==origin)fail(403,'Origen no autorizado.');
   const raw=await request.text();
-  if(raw.length>4096)fail(413,'Solicitud demasiado extensa.');
+  if(raw.length>20000)fail(413,'Solicitud demasiado extensa.');
   const body=JSON.parse(raw), action=body?.action;
   const svc=admin(),db=svc.db;
   const suffix=prod?'Live':'Test', members=db.collection('dsLoyaltyMembers'+suffix);
@@ -107,9 +108,17 @@ export default async function(request,context){
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+  if(action==='reward-categories'){
+   if(profile.rol!=='master')fail(403,'Sólo administradores.');const snap=await db.collection('recetas').limit(500).get();return json(200,{ok:true,categories:[...new Set(snap.docs.map(d=>d.data().categoria).filter(c=>typeof c==='string'&&c.trim()))].sort(),limited:snap.size===500});
+  }
+  if(action==='pos-reward-checkout'||action==='pos-delete-linked'){
+   const deleting=action==='pos-delete-linked';if(profile.rol!=='master'&&profile.permisos?.[deleting?'cajas':'mostrador']!==true)fail(403,'Sin permiso para esta operación.');
+   const args={db,origin,uid,profile,members,movements,settingsRef,body};const result=deleting?await deleteLinkedSale(args):await rewardCheckout(args);const ref=members.doc(result.id);
+   const [wallet,apple]=await Promise.all([syncGoogle(ref,prod,program),syncApple(db,origin,result.id)]);return json(200,{ok:true,...result,wallet,apple});
+  }
   if(['pos-lookup','pos-register','pos-credit','pos-pending','pos-restore-member'].includes(action)){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
-   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward});
+   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward,rewardPercent:program.rewardPercent,rewardCategories:program.rewardCategories});
    if(action==='pos-restore-member'){
     if(!validId(body.id))fail(400,'Cliente inválido.');
     const m=(await members.doc(body.id).get()).data();
@@ -144,7 +153,7 @@ export default async function(request,context){
     if(!sale||sale.loyaltyOrigin!==origin||!validId(sale.loyaltyMemberId)||(profile.rol!=='master'&&sale.loyaltySeller!==uid))fail(404,'Venta vinculada no encontrada.');
     const ref=members.doc(sale.loyaltyMemberId),m=(await tx.get(ref)).data(),old=(await tx.get(movement)).data(),p=programSettings((await tx.get(settingsRef)).data());
     if(!m||m.origin!==origin||m.state!=='registered')fail(409,'El cliente ya no está activo. Requiere revisión administrativa.');
-    if(old){if(old.origin!==origin||old.memberId!==ref.id||old.saleId!==body.saleId||old.reversed)fail(409,'Movimiento de fidelización incompatible o anulado.');tx.set(saleRef,{loyaltyPendingOrigin:'',loyaltyStatus:'credited'},{merge:true});return {id:ref.id,name:m.name,stamps:stamps(m),added:old.stampsAwarded,goal:p.goal,reward:p.reward};}
+    if(old){if(old.origin!==origin||old.memberId!==ref.id||old.saleId!==body.saleId||old.reversed)fail(409,'Movimiento de fidelización incompatible o anulado.');tx.set(saleRef,{loyaltyPendingOrigin:'',loyaltyStatus:'credited'},{merge:true});return {id:ref.id,name:m.name,stamps:stamps(m),added:old.stampsAwarded,spent:old.stampsSpent||0,goal:p.goal,reward:p.reward};}
     if(!Number.isFinite(sale.total)||sale.total<=0||sale.total>100000000)fail(400,'Importe de venta inválido.');
     const added=earned(sale.total,p),balance=stamps(m)+added;
     tx.set(movement,{origin,memberId:ref.id,memberKey:hash(origin+'|'+ref.id),reference,amount:sale.total,stampsAwarded:added,at:Date.now(),uid,reversed:false,saleId:body.saleId,source:'pos'});
@@ -248,7 +257,7 @@ export default async function(request,context){
    if(!old||old.origin!==origin||old.state!=='registered')fail(404,'Cliente no encontrado.');
    if(action==='history'){
     const data=await movements.where('memberKey','==',hash(origin+'|'+body.id)).limit(500).get();
-    return json(200,{ok:true,items:data.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.origin===origin&&v.memberId===body.id).sort((a,b)=>b.at-a.at).map(({id,reference,amount,at,reversed,reversedAt,stampsAwarded})=>({id,reference,amount,at,reversed:reversed===true,reversedAt:reversedAt||0,stampsAwarded:movementStamps({stampsAwarded})})),limited:data.size===500});
+    return json(200,{ok:true,items:data.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.origin===origin&&v.memberId===body.id).sort((a,b)=>b.at-a.at).map(({id,reference,amount,at,reversed,reversedAt,stampsAwarded,stampsSpent,source,reward})=>({id,reference,amount,at,reversed:reversed===true,reversedAt:reversedAt||0,stampsAwarded:movementStamps({stampsAwarded}),stampsSpent:stampsSpent||0,source:source||'',reward:reward?.label||''})),limited:data.size===500});
    }
    if(action==='sync-wallet')return json(200,{ok:true,wallet:await syncGoogle(ref,prod,program),apple:await syncApple(db,origin,body.id)});
    if(action==='edit-member'){
@@ -262,6 +271,7 @@ export default async function(request,context){
    }
    if(action==='purchase'){
     const reference=clean(body.reference,80).toUpperCase(),amount=body.amount;
+    if(reference.startsWith('POS-'))fail(400,'La referencia POS- está reservada para ventas de Mostrador.');
     if(!reference||!Number.isFinite(amount)||amount<=0||amount>100000000||Math.abs(amount*100-Math.round(amount*100))>0.0001)fail(400,'Ingresá un comprobante único y un importe válido.');
     const movement=movements.doc(hash(origin+'|'+reference));
     await db.runTransaction(async tx=>{
@@ -281,6 +291,7 @@ export default async function(request,context){
      if(!m||m.origin!==origin||m.state!=='registered'||!v||v.origin!==origin||v.memberId!==body.id)fail(404,'Compra no encontrada.');
      const saleRef=v.source==='pos'&&v.saleId?db.collection('ventasMostrador').doc(v.saleId):null;
      const linkedSale=saleRef?(await tx.get(saleRef)).data():null;
+     if(v.source==='pos'&&v.stampsSpent>0)fail(409,'Anulá el ticket desde Cajas para devolver el premio y revertir la venta juntos.');
      const removed=movementStamps(v);
      if(v.reversed||stamps(m)<removed||count(m)<1)fail(409,'La compra ya está anulada o el saldo no permite revertirla.');
      tx.set(movement,{reversed:true,reversedAt:Date.now(),reversedBy:uid},{merge:true});
