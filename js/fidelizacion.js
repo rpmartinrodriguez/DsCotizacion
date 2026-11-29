@@ -21,7 +21,7 @@ function render(){
   if(m.state==='registered'){const balance=node('p',(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras');balance.className='loyal-client-balance';el.append(balance,node('p',m.dni?'DNI: '+m.dni:'Sin DNI'));const manage=node('button','Gestionar');manage.onclick=()=>run(manage,()=>openDetail(m));el.append(manage);}
   if(m.state==='registered'&&ready){
    const refresh=node('button','Consultar Wallet');refresh.onclick=()=>run(refresh,async()=>{const s=await api('refresh-google',{id:m.id});m.googleSaved=s.saved;m.googleIssued=s.issued;render();renderTargets();status('Estado consultado.');});el.append(refresh);
-   if(program.promotions&&m.consent&&m.googleSaved){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · '+m.card;$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
+   if(program.promotions&&m.consent){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · '+m.card;$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
   }
   $('members').append(el);
  }
@@ -110,7 +110,7 @@ function switchTab(name){
  if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
  if(name==='settings')drawPreview();
  if(name==='clients'&&!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});
- if(name==='push'){renderTargets();if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
+ if(name==='push'){renderTargets();loadMarketing().catch(e=>{$('marketing-status').textContent=e.message;});if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
  if(name==='wallet'&&ready&&!locationsLoaded)loadLocations().catch(e=>{$('location-status').textContent=e.message;});
 }
 for(const b of adminRoot.querySelectorAll('[data-loyal-tab]'))b.onclick=()=>switchTab(b.dataset.loyalTab);
@@ -131,21 +131,21 @@ $('print').onclick=()=>{if(qrLoaded){document.body.classList.add('loyal-print');
 $('wallet-style').onclick=()=>{if(confirm('¿Actualizar el diseño de la plantilla de prueba? Google puede volver a revisarla. No se cambia el identificador.'))void walletSetup($('wallet-style'),'wallet-style-test');};
 
 let pushSelected=new Set(),pushHistoryLoaded=false,locationsLoaded=false,campaignBusy=false;
-function eligible(){return rows.filter(m=>m.state==='registered'&&m.consent&&m.googleSaved);}
+function eligible(){return rows.filter(m=>m.state==='registered'&&m.consent);}
 function targets(){const q=$('push-search').value.trim().toLowerCase(),s=$('push-segment').value;return eligible().filter(m=>[m.name,m.phone,m.dni,m.card].join(' ').toLowerCase().includes(q)&&(s==='all'||s==='near'&&m.stamps===program.goal-1||s==='goal'&&m.stamps>=program.goal||s==='new'&&!m.purchaseCount));}
 function renderTargets(){
  const available=new Set(eligible().map(m=>m.id));for(const id of pushSelected)if(!available.has(id))pushSelected.delete(id);
  const visible=targets();$('push-targets').replaceChildren();
- for(const m of visible){const label=node('label',''),c=document.createElement('input');c.type='checkbox';c.checked=pushSelected.has(m.id);c.disabled=campaignBusy;c.onchange=()=>{if(c.checked){if(pushSelected.size>=25){c.checked=false;$('campaign-status').textContent='Máximo 25 destinatarios por envío.';return;}pushSelected.add(m.id);}else pushSelected.delete(m.id);updatePushCount();};label.append(c,node('span',m.name+' · '+m.stamps+' sellos'));$('push-targets').append(label);}
- if(!visible.length)$('push-targets').append(node('p','No hay clientes elegibles en este filtro. Consultá Wallet en la ficha de cada cliente para actualizar su estado.'));
+ for(const m of visible){const label=node('label',''),c=document.createElement('input');c.type='checkbox';c.checked=pushSelected.has(m.id);c.disabled=campaignBusy;c.onchange=()=>{if(c.checked){if(pushSelected.size>=100){c.checked=false;$('campaign-status').textContent='Máximo 100 destinatarios por campaña.';return;}pushSelected.add(m.id);}else pushSelected.delete(m.id);updatePushCount();};label.append(c,node('span',m.name+' · '+m.stamps+' sellos · '+(m.googleSaved?'Google guardada':m.googleIssued?'Google por verificar':'Sin pase Google confirmado')+(m.appleIssued?' · Apple emitida':'')));$('push-targets').append(label);}
+ if(!visible.length)$('push-targets').append(node('p','No hay miembros con consentimiento en este filtro. Revisá la búsqueda, las páginas restantes o la autorización del cliente.'));
  $('push-more').hidden=!next;$('push-more').disabled=campaignBusy;
  $('push-global').textContent=program.promotions?'Avisos comerciales habilitados.':'Avisos comerciales desactivados en Ajustes.';
  updatePushCount();
 }
-function updatePushCount(){$('push-count').textContent=pushSelected.size+' seleccionados · '+targets().length+' visibles · '+eligible().length+' elegibles cargados'+(next?' (hay más páginas)':'');$('campaign-submit').disabled=campaignBusy||!ready||!program.promotions||!pushSelected.size;}
+function updatePushCount(){$('push-count').textContent=pushSelected.size+' seleccionados · '+targets().length+' visibles · '+eligible().length+' elegibles cargados'+(next?' (hay más páginas)':'');$('campaign-submit').disabled=campaignBusy||!ready||!program.promotions||!pushSelected.size||pushSelected.size>25;$('marketing-create').disabled=campaignBusy||!program.promotions||!pushSelected.size;}
 function clearTargetFilter(){pushSelected.clear();$('campaign-confirm').checked=false;renderTargets();}
 $('push-search').oninput=clearTargetFilter;$('push-segment').onchange=clearTargetFilter;
-$('push-select').onclick=()=>{if(campaignBusy)return;for(const m of targets()){if(pushSelected.size>=25)break;pushSelected.add(m.id);}renderTargets();};
+$('push-select').onclick=()=>run($('push-select'),async()=>{if(campaignBusy)return;let pages=0;while(next&&targets().length<100&&pages<30){await load(true);pages++;}pushSelected.clear();for(const m of targets().slice(0,100))pushSelected.add(m.id);renderTargets();$('campaign-status').textContent=pushSelected.size+' seleccionados. '+(next||targets().length>100?'Hay más clientes: máximo 100 por campaña. ':'')+(pushSelected.size>25?'Usá Guardar campaña para más de 25 destinatarios.':'');});
 $('push-clear').onclick=()=>{if(!campaignBusy)clearTargetFilter();};
 $('push-more').onclick=()=>run($('push-more'),async()=>{if(next)await load(true);renderTargets();});
 function noticePreview(){$('campaign-preview-title').textContent=$('campaign-title').value?'Dulce Sall · '+$('campaign-title').value:'Título de la notificación';$('campaign-preview-message').textContent=$('campaign-message').value||'Tu mensaje aparecerá en la tarjeta y podrá generar un aviso.';$('campaign-confirm').checked=false;}
@@ -157,7 +157,7 @@ $('push-history-reload').onclick=()=>run($('push-history-reload'),loadPushHistor
 $('campaign-form').onsubmit=async e=>{
  e.preventDefault();if(campaignBusy||!program.promotions||!ready)return;
  const recipients=eligible().filter(m=>pushSelected.has(m.id)),title=$('campaign-title').value.trim(),message=$('campaign-message').value.trim();
- if(!recipients.length||!title||!message||!$('campaign-confirm').checked)return;
+ if(!recipients.length||recipients.length>25||!title||!message||!$('campaign-confirm').checked)return;
  if(!confirm('¿Enviar este mensaje a '+recipients.length+' cliente(s) seleccionados? Los avisos son reales, incluso en pruebas.'))return;
  campaignBusy=true;const controls=Array.from($('campaign-form').querySelectorAll('input,select,textarea,button')).filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);$('campaign-results').replaceChildren();
  let accepted=0,failed=0;const requestId=crypto.randomUUID();
@@ -196,3 +196,31 @@ $('apple-location-save').onclick=()=>run($('apple-location-save'),async()=>{cons
 $('apple-benefit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id,expiry=$('apple-expiry').value;if(!expiry||!confirm('¿Actualizar este beneficio real en la tarjeta de este cliente?'))return;run(e.submitter||$('apple-benefit-form').querySelector('button'),async()=>{const d=await api('apple-benefit',{id,kind:$('apple-kind').value,title:$('apple-title').value,message:$('apple-message').value,expiresAt:new Date(expiry+'-03:00').getTime(),confirm:true});detailStatus(appleMessage(d.apple));});};
 
 $('reward-load-categories').onclick=()=>run($('reward-load-categories'),async()=>{const d=await api('reward-categories'),list=$('reward-category-list');list.replaceChildren();for(const category of d.categories){const button=node('button',category);button.type='button';button.onclick=()=>{const values=$('reward-categories').value.split(',').map(s=>s.trim()).filter(Boolean);if(!values.includes(category))values.push(category);$('reward-categories').value=values.join(', ');};list.append(button);}if(!d.categories.length)list.append(node('small','No se encontraron categorías.'));if(d.limited)list.append(node('small','Listado limitado a 500 recetas.'));});
+
+const marketingDate=n=>n?new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(new Date(n)):'Sin fecha';
+const marketingLabels={queued:'En espera',processing:'En proceso / revisar si se interrumpió',accepted:'Aceptado por Google',skipped:'Omitido',cancelled:'Cancelado','coupon-issued':'Cupón emitido','not-sent':'Sin envío',uncertain:'Resultado incierto'};
+function marketingTime(id){const value=$(id).value;return value?new Date(value+'-03:00').getTime():0;}
+$('marketing-kind').onchange=()=>{$('marketing-expiry-wrap').hidden=$('marketing-kind').value!=='coupon';};
+async function loadMarketing(){
+ const d=await api('marketing-list'),list=$('marketing-list');list.replaceChildren();
+ $('marketing-run').hidden=location.hostname==='dulce-app.netlify.app';
+ if(!d.items.length)list.append(node('p','Todavía no hay campañas.'));
+ for(const c of d.items){const row=node('article','');row.className='loyal-history-item';row.append(node('strong',c.title+' · '+(c.kind==='coupon'?'Cupón':'Promoción')),node('p',c.message),node('small',(c.cancelled?'Cancelada · ':'')+marketingDate(c.dueAt)+' · '+c.total+' destinatarios'+(c.expiresAt?' · vence '+marketingDate(c.expiresAt):'')));
+ const detail=node('div',''),btn=node('button','Ver destinatarios y estado');btn.type='button';btn.onclick=()=>run(btn,async()=>{const r=await api('marketing-detail',{id:c.id});detail.replaceChildren();const counts={};for(const i of r.items)counts[i.status]=(counts[i.status]||0)+1;detail.append(node('strong',Object.entries(counts).map(([k,v])=>(marketingLabels[k]||k)+': '+v).join(' · ')));for(const i of r.items)detail.append(node('p',i.name+' · '+(marketingLabels[i.status]||i.status)+' · '+(i.detail||'')));});row.append(btn);
+ if(!c.cancelled){const cancel=node('button','Cancelar pendientes');cancel.type='button';cancel.onclick=()=>run(cancel,async()=>{if(!confirm('¿Cancelar envíos todavía no iniciados? No se retiran cupones ya emitidos.'))return;await api('marketing-cancel',{id:c.id,confirm:true});await loadMarketing();});row.append(cancel);}row.append(detail);list.append(row);}
+ if(d.limited)list.append(node('small','Listado limitado a 200 campañas.'));
+}
+$('marketing-reload').onclick=()=>run($('marketing-reload'),loadMarketing);
+$('marketing-run').onclick=()=>run($('marketing-run'),async()=>{if(!confirm('¿Procesar hasta dos destinatarios de campañas pendientes que ya llegaron a su fecha? Puede enviar avisos reales a pases de prueba.'))return;const r=await api('marketing-run-test',{confirm:true});$('marketing-status').textContent=r.processed+' destinatario(s) procesado(s). Repetí si quedan pendientes.';await loadMarketing();await loadPushHistory();});
+$('marketing-create').onclick=()=>run($('marketing-create'),async()=>{
+ const ids=[...pushSelected],title=$('campaign-title').value.trim(),message=$('campaign-message').value.trim(),kind=$('marketing-kind').value,notify=$('marketing-notify').checked,dueAt=marketingTime('marketing-date'),expiresAt=marketingTime('marketing-expiry');
+ if(!ids.length||!title||!message)throw Error('Seleccioná clientes y completá título y mensaje.');
+ if(message.length>240)throw Error('Para campañas, máximo 240 caracteres de mensaje.');
+ if(kind==='notice'&&!notify)throw Error('Activá el envío de aviso o elegí cupón.');
+ if(kind==='coupon'&&expiresAt<=Math.max(dueAt,Date.now()))throw Error('El vencimiento debe ser posterior al envío.');
+ if(!confirm('¿Guardar '+(kind==='coupon'?'cupones personales':'promoción')+' para '+ids.length+' miembro(s)? '+(dueAt?'Fecha: '+marketingDate(dueAt):'Se procesará cuando se ejecute la cola.')))return;
+ const requestId=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+ const r=await api('marketing-create',{ids,title,message,kind,notify,dueAt,expiresAt,requestId,confirm:true});
+ $('marketing-status').textContent=r.total+' destinatarios en cola · '+r.excluded+' excluidos. '+(location.hostname==='dulce-app.netlify.app'?'Requiere programador habilitado.':'En pruebas, usá Procesar campañas cuando llegue la fecha.');
+ await loadMarketing();
+});

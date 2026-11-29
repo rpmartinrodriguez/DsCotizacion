@@ -11,14 +11,15 @@ export function setupPOSLoyalty(auth){
  }
  const normalized=()=>dni.value.replace(/\D/g,'');
  function state(value,text=''){root.dataset.state=value;msg.textContent=text;}
- function clear(){clearTimeout(lookupTimer);lookupTimer=null;version++;busy=false;member=null;selectedProduct='';registrationQr=null;rewardBox.hidden=true;register.hidden=true;$('open-register').hidden=true;$('member-info').hidden=true;$('qr-wrap').hidden=true;$('clear').hidden=!dni.value;state('idle');onChange();}
+ function clear(){clearTimeout(lookupTimer);lookupTimer=null;version++;busy=false;member=null;selectedProduct='';registrationQr=null;rewardBox.hidden=true;$('coupons').hidden=true;register.hidden=true;$('open-register').hidden=true;$('member-info').hidden=true;$('qr-wrap').hidden=true;$('clear').hidden=!dni.value;state('idle');onChange();}
  function reset(){dni.value='';clear();for(const id of ['name','phone','birthdate'])$(id).value='';$('accept').checked=false;$('consent').checked=false;}
+ function couponList(container,coupons,action){container.replaceChildren();container.hidden=!coupons?.length;for(const c of coupons||[]){const row=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('small');title.textContent=c.title;desc.textContent=c.message+' · vence '+new Date(c.expiresAt).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});row.append(title,desc);if(action){const btn=document.createElement('button');btn.type='button';btn.textContent='Registrar canje';btn.onclick=()=>action(c,btn);row.append(btn);}container.append(row);}}
  function showMember(m){
   member=m;state('found');register.hidden=true;$('open-register').hidden=true;$('clear').hidden=false;$('member-info').hidden=false;
   $('name-display').textContent=m.name;$('balance').textContent=m.stamps+' / '+m.goal;
   const dots=$('dots');dots.replaceChildren();dots.hidden=m.goal>12;
   if(!dots.hidden)for(let i=0;i<m.goal;i++){const dot=document.createElement('span');if(i<m.stamps){dot.className='filled';dot.textContent='✓';}dots.append(dot);}
-  $('progress').textContent=m.stamps>=m.goal?'¡Objetivo alcanzado! '+(m.reward||''):'Le faltan '+(m.goal-m.stamps)+' sellos'+(m.reward?' para '+m.reward:'.');onChange();
+  couponList($('coupons'),m.coupons);$('progress').textContent=m.stamps>=m.goal?'¡Objetivo alcanzado! '+(m.reward||''):'Le faltan '+(m.goal-m.stamps)+' sellos'+(m.reward?' para '+m.reward:'.');onChange();
  }
  $('clear').onclick=()=>{reset();dni.focus();};
  $('open-register').onclick=()=>{register.hidden=false;$('open-register').hidden=true;$('name').focus();};
@@ -55,7 +56,7 @@ export function setupPOSLoyalty(auth){
  }
  rewardSelect.onchange=()=>{selectedProduct=rewardSelect.value;onChange();};
  function bindCart(items,products,change){getItems=items;getProducts=products;onChange=change;}
- async function redeem(data){const d=await api('pos-reward-checkout',data);showResult(d);return d;}
+ async function redeem(data){const d=await api('pos-reward-checkout',data);showResult({...d,saleId:data.saleId});return d;}
  
  async function restore(id){
   reset();if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))return;
@@ -66,10 +67,11 @@ export function setupPOSLoyalty(auth){
  function lock(value){for(const e of root.querySelectorAll('input,button,select'))e.disabled=value;}
  function freeze(){clearTimeout(lookupTimer);lookupTimer=null;version++;busy=false;}
  function showResult(d){
+  couponList($('result-coupons'),d.coupons,async(c,btn)=>{if(!confirm('¿Registrar este cupón como utilizado en la venta ya guardada? No modifica el importe cobrado.'))return;btn.disabled=true;try{const r=await api('pos-coupon-use',{id:d.id,couponId:c.id,saleId:d.saleId,confirm:true});couponList($('result-coupons'),r.coupons,null);$('result-text').textContent+=' · Cupón registrado como utilizado.';}catch(e){alert(e.message);btn.disabled=false;}});
   result.hidden=false;$('result-title').textContent=d.name+' · '+d.stamps+' / '+d.goal+' sellos';$('result-text').textContent=(d.spent?'Premio canjeado · −'+d.spent+' sellos. ':'')+(d.added?'+'+d.added+' sello(s) acreditado(s). ':'Esta venta no suma sellos según la regla actual. ')+(d.stamps>=d.goal?'¡Objetivo alcanzado! '+(d.reward||''):'Le faltan '+(d.goal-d.stamps)+' sello(s).')+((d.wallet==='pending'||d.apple==='pending')?' Wallet pendiente de actualizar.':'');
   const ownQr=registrationQr?.id===d.id?registrationQr.src:null;$('result-qr-wrap').hidden=!ownQr;if(ownQr)$('result-qr').src=ownQr;
  }
- async function credit(id){try{const d=await api('pos-credit',{saleId:id});showResult(d);return true;}catch(e){result.hidden=false;$('result-qr-wrap').hidden=true;$('result-title').textContent='Venta guardada · sellos pendientes';$('result-text').textContent=e.message+' No vuelvas a cobrar. Reintentá la acreditación desde Mostrador.';retry.hidden=false;return false;}}
+ async function credit(id){try{const d=await api('pos-credit',{saleId:id});showResult({...d,saleId:id});return true;}catch(e){result.hidden=false;$('result-coupons').hidden=true;$('result-qr-wrap').hidden=true;$('result-title').textContent='Venta guardada · sellos pendientes';$('result-text').textContent=e.message+' No vuelvas a cobrar. Reintentá la acreditación desde Mostrador.';retry.hidden=false;return false;}}
  async function recover(){retry.disabled=true;try{const d=await api('pos-pending');if(!d.items.length){alert('No hay acreditaciones pendientes de tus ventas.');return;}let ok=0;for(const v of d.items)if(await credit(v.id))ok++;alert(ok+' de '+d.items.length+' acreditaciones recuperadas. No se cobraron ventas nuevas.');retry.hidden=ok===d.items.length&&!d.limited;}catch(e){alert(e.message);}finally{retry.disabled=false;}}
  retry.onclick=recover;$('result-close').onclick=()=>{result.hidden=true;};
  async function checkPending(){try{const d=await api('pos-pending');retry.hidden=!d.items.length;}catch{}}

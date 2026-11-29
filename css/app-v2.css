@@ -7119,3 +7119,5 @@ body.ds-pos .ds-pos-loyal-reward select{width:100%;min-width:0;max-width:100%;co
 .ds-pos-loyal-discount{display:block;color:#47714d;font-size:.77rem;font-weight:700;padding:4px 0}
 .ds-pos-loyal-discount[hidden]{display:none!important}
 @media(min-width:992px){body.ds-pos #pantalla-pos .ds-pos-loyal-box{max-height: min(48dvh,340px);overflow-y:auto;overscroll-behavior:contain}}
+
+.ds-pos-loyal-coupons{display:grid;gap:6px;margin:5px 0}.ds-pos-loyal-coupons[hidden]{display:none!important}.ds-pos-loyal-coupons>div{display:grid;gap:4px;background:white;border:1px dashed #ce91af;border-radius:8px;padding:8px;color:#78324f;font-size:.78rem}.ds-pos-loyal-coupons small{font-size:.7rem;line-height:1.4}.ds-pos-loyal-coupons button{padding:7px;border-radius:7px;background:#a53569;color:#fff;border:0;font-size:.75rem}

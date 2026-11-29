@@ -112,7 +112,7 @@ export default async function(request,context){
   if(typeof action==='string'&&action.startsWith('marketing-')){if(profile.rol!=='master')fail(403,'Sólo administradores.');return json(200,{ok:true,...await marketingAction({db,origin,prod,uid,body})});}
   if(action==='pos-coupon-use'){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
-   const result=await redeemCoupon({db,origin,prod,uid,body});await Promise.all([syncGoogle(members.doc(body.id),prod,program),syncApple(db,origin,body.id)]);return json(200,{ok:true,...result});
+   const result=await redeemCoupon({db,origin,prod,uid,profile,body});await Promise.all([syncGoogle(members.doc(body.id),prod,program),syncApple(db,origin,body.id)]);return json(200,{ok:true,...result});
   }
   if(action==='reward-categories'){
    if(profile.rol!=='master')fail(403,'Sólo administradores.');const snap=await db.collection('recetas').limit(500).get();return json(200,{ok:true,categories:[...new Set(snap.docs.map(d=>d.data().categoria).filter(c=>typeof c==='string'&&c.trim()))].sort(),limited:snap.size===500});

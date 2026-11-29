@@ -102,15 +102,15 @@ export async function processDue({db,origin,prod}){
  }));
  return {processed:due.length,result};
 }
-export async function redeemCoupon({db,origin,prod,uid,body}){
+export async function redeemCoupon({db,origin,prod,uid,profile,body}){
  const {members}=cols(db,prod);if(!validId(body.id)||!validId(body.couponId)||body.confirm!==true||typeof body.saleId!=='string'||!/^[A-Za-z0-9_-]{10,80}$/.test(body.saleId))fail(400,'Confirmá el cupón y la venta.');
  const ref=members.doc(body.id),sale=db.collection('ventasMostrador').doc(body.saleId),audit=db.collection('dsLoyaltyCouponUses'+(prod?'Live':'Test')).doc(hash(origin+'|'+body.couponId));
  await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data(),s=(await tx.get(sale)).data(),old=(await tx.get(audit)).data();
   if(old){if(old.saleId===body.saleId&&old.memberId===body.id&&old.origin===origin)return;fail(409,'Cupón ya utilizado.');}
-  if(m?.origin!==origin||m.state!=='registered'||s?.loyaltyOrigin!==origin||s.loyaltyMemberId!==body.id||s.loyaltyStatus!=='credited')fail(409,'Venta o cliente no válido.');
+  if(m?.origin!==origin||m.state!=='registered'||s?.loyaltyOrigin!==origin||s.loyaltyMemberId!==body.id||s.loyaltyStatus!=='credited'||(profile.rol!=='master'&&s.loyaltySeller!==uid))fail(409,'Venta o cliente no válido.');
   const c=activeCoupons(m).find(c=>c.id===body.couponId);if(!c)fail(409,'Cupón utilizado o vencido.');
-  tx.set(ref,{coupons:m.coupons.filter(x=>x.id!==c.id)},{merge:true});tx.set(audit,{origin,memberId:body.id,saleId:body.saleId,couponId:c.id,title:c.title,uid,at:Date.now()});
+  if(s.loyaltyCouponUsed)fail(409,'Ya se registró un cupón para esta venta.');tx.set(sale,{loyaltyCouponUsed:c.id},{merge:true});tx.set(ref,{coupons:m.coupons.filter(x=>x.id!==c.id)},{merge:true});tx.set(audit,{origin,memberId:body.id,saleId:body.saleId,couponId:c.id,title:c.title,uid,at:Date.now()});
  });
  return {coupons:activeCoupons((await ref.get()).data())};
 }
