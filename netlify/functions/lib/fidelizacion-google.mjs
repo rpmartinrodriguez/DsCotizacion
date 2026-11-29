@@ -7,7 +7,7 @@ export const sameLocations=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length==
 const visibleCode=o=>Boolean(o?.accountId||o?.barcode||o?.rotatingBarcode);
 export function cleanWalletObject(current,values){
  const {accountId,barcode,rotatingBarcode,hasUsers,hasLinkedDevice,classReference,version,notifyPreference,kind,...keep}=current;
- return {...keep,...values,notifyPreference:'DO_NOT_NOTIFY'};
+ return {...keep,...values};
 }
 const encode=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 function sign(claims,key){
@@ -66,7 +66,7 @@ export async function googleWallet(production){
     const opts={locationDiagnostic:true},resource=path(member.card);
   // PATCH primero: conserva los campos gestionados por Google y evita reenviar el historial.
   let result;
-  try{result=await request(resource,'PATCH',{...fields,notifyPreference:'DO_NOT_NOTIFY',...(visibleCode(current)?{accountId:'',barcode:null,rotatingBarcode:null}:{})},opts);}
+  try{result=await request(resource,'PATCH',{...fields,...(visibleCode(current)?{accountId:'',barcode:null,rotatingBarcode:null}:{})},opts);}
   catch(e){if(!visibleCode(current)||e.walletHttp!==400)throw e;}
   if(!result||visibleCode(result)){
    result=await request(resource,'PUT',cleanWalletObject(current,fields),opts);
