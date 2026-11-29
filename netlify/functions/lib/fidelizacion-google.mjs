@@ -9,6 +9,10 @@ export function cleanWalletObject(current,values){
  const {accountId,barcode,rotatingBarcode,hasUsers,hasLinkedDevice,classReference,version,notifyPreference,kind,...keep}=current;
  return {...keep,...values};
 }
+function cardTemplate(){
+ const row=path=>({oneItem:{item:{firstValue:{fields:[{fieldPath:path}]}}}});
+ return {cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},row("object.textModulesData['ds_progress']"),row("object.textModulesData['ds_latest_notice']")]}};
+}
 const encode=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 function sign(claims,key){
  const s=encode({alg:'RS256',typ:'JWT'})+'.'+encode(claims);
@@ -21,7 +25,7 @@ export function googleClass(production){
 export async function googleWallet(production){
  const classId=googleClass(production);
  if(!classId)throw fail('Google Wallet pendiente de configurar.');
- if(!production && classId===googleClass(true))throw fail('La clase de prueba debe ser distinta de producción.');
+ if(classId===googleClass(!production))throw fail('Las clases de prueba y producción deben ser distintas.');
  const account=readServiceAccount(), now=Math.floor(Date.now()/1000);
  const assertion=sign({iss:account.clientEmail,scope:'https://www.googleapis.com/auth/wallet_object.issuer',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600},account.privateKey);
  const auth=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(7000)});
@@ -82,20 +86,20 @@ export async function googleWallet(production){
   inspectClass,
   async getLocations(){const c=await request(classPath);return {classId,reviewStatus:c.reviewStatus,locations:(c.merchantLocations||[]).map(({latitude,longitude})=>({latitude,longitude})),legacyLocations:(c.locations||[]).length};},
   async setLocations(locations){if(!production&&classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo se puede modificar la clase autorizada de pruebas.',403);const before=await this.getLocations();if(!sameLocations(before.locations,locations)){await request(classPath,'PATCH',{merchantLocations:locations,reviewStatus:'UNDER_REVIEW'},{locationDiagnostic:true});}const saved=await this.getLocations();if(!sameLocations(saved.locations,locations))throw fail('Google no confirmó las coordenadas solicitadas. Consultá nuevamente antes de probar.');return {...saved,verified:true};},
-  async createTestClass(){
-   if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Creación disponible sólo para la clase de pruebas autorizada.',403);
+  async createClass(){
+   const authorized=production?'3388000000023253659.dulcesall_fidelizacion':'3388000000023253659.dulcesall_fidelizacion_test';
+   if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const existing=await inspectClass();
    if(existing.exists)return {...existing,created:false};
-   const data={id:classId,issuerName:'Dulce Sall',programName:'Dulce Sall · Prueba',programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',reviewStatus:'UNDER_REVIEW'};
-   try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data))};}
+   const data={id:classId,issuerName:'Dulce Sall',programName:production?'Tarjeta de fidelización':'Dulce Sall · Prueba',programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW'};
+   try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data,{locationDiagnostic:true}))};}
    catch(e){if(e.walletHttp===409)return {...await inspectClass(),created:false};throw e;}
   },
-  async styleTestClass(){
-   if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
+  async styleClass(){
+   const authorized=production?'3388000000023253659.dulcesall_fidelizacion':'3388000000023253659.dulcesall_fidelizacion_test';
+   if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const before=await request(classPath);
-   const row=path=>({oneItem:{item:{firstValue:{fields:[{fieldPath:path}]}}}});
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardRowTemplateInfos:undefined,cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}} ,row("object.textModulesData['ds_progress']"),row("object.textModulesData['ds_latest_notice']")]},cardBarcodeSectionDetails:{}},reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
-   delete style.classTemplateInfo.cardRowTemplateInfos;
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
    const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});
    const confirmed=await request(classPath);
    const noticeVisible=confirmed.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.some(r=>r.oneItem?.item?.firstValue?.fields?.some(f=>f.fieldPath==="object.textModulesData['ds_latest_notice']"))===true;

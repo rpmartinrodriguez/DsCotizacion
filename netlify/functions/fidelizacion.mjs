@@ -51,7 +51,7 @@ export default async function(request,context){
   const svc=admin(),db=svc.db;
   const suffix=prod?'Live':'Test', members=db.collection('dsLoyaltyMembers'+suffix);
   const index=db.collection('dsLoyaltyDni'+suffix),movements=db.collection('dsLoyaltyMovements'+suffix);
-  const ready=Boolean(googleClass(prod))&&(prod||googleClass(false)!==googleClass(true));
+  const ready=Boolean(googleClass(prod))&&googleClass(false)!==googleClass(true);
   const settingsRef=programRef(db,origin,prod,hash);
   const program=programSettings((await settingsRef.get()).data());
   if(publicActions.includes(action)){
@@ -268,14 +268,14 @@ export default async function(request,context){
    const snap=await db.collection('dsLoyaltyPush'+suffix).orderBy('at','desc').limit(100).get();
    return json(200,{ok:true,items:snap.docs.map(d=>d.data()).filter(d=>d.origin===origin).map(({card,title,message,at,status})=>({card,title,message,at,status})),limited:snap.size===100});
   }
-  if(action==='wallet-style-test'){
-   if(prod||body.confirm!==true)fail(403,'Estilo disponible sólo en pruebas y con confirmación.');
-   const wallet=await googleWallet(prod);return json(200,{ok:true,...await wallet.styleTestClass()});
+  if(['wallet-style','wallet-style-test'].includes(action)){
+   if(body.confirm!==true||(prod&&action==='wallet-style-test'))fail(403,'Confirmá la actualización de la plantilla del entorno actual.');
+   const wallet=await googleWallet(prod);return json(200,{ok:true,...await wallet.styleClass()});
   }
-  if(action==='wallet-check'||action==='wallet-create-test'){
-   if(action==='wallet-create-test'&&(prod||body.confirm!==true))fail(403,'Creación de plantilla sólo en pruebas y con confirmación.');
+  if(['wallet-check','wallet-create','wallet-create-test'].includes(action)){
+   if(action!=='wallet-check'&&(body.confirm!==true||(prod&&action==='wallet-create-test')))fail(403,'Confirmá la creación de la plantilla del entorno actual.');
    const wallet=await googleWallet(prod);
-   const result=action==='wallet-check'?await wallet.inspectClass():await wallet.createTestClass();
+   const result=action==='wallet-check'?await wallet.inspectClass():await wallet.createClass();
    return json(200,{ok:true,...result});
   }
   if(action==='counter-qr'){
