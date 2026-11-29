@@ -32,8 +32,10 @@ export async function marketingAction({db,origin,prod,uid,body}){
  if(a!=='marketing-create')fail(400,'Acción inválida.');
  const title=clean(body.title,80),message=clean(body.message,240),ids=Array.isArray(body.ids)?[...new Set(body.ids)]:[],now=Date.now(),dueAt=body.dueAt||now,expiresAt=body.expiresAt||0,kind=body.kind;
  if(body.confirm!==true||!title||!message||!['notice','coupon'].includes(kind)||!ids.length||ids.length>100||!ids.every(validId)||!Number.isSafeInteger(dueAt)||dueAt<now-120000||dueAt>now+366*86400000||!validId(body.requestId))fail(400,'Revisá destinatarios, mensaje y fecha (máximo 100).');
+ if(kind==='notice'&&body.notify!==true)fail(400,'Activá el envío del aviso.');
  if(kind==='coupon'&&(!Number.isSafeInteger(expiresAt)||expiresAt<=dueAt||expiresAt>dueAt+366*86400000))fail(400,'El cupón requiere vencimiento posterior al envío.');
  const id=hash(origin+'|campaign|'+body.requestId),ref=campaigns.doc(id);
+ const previous=(await ref.get()).data();if(previous){if(previous.origin!==origin||previous.uid!==uid)fail(409,'Identificador en uso.');return {id,total:previous.total,excluded:Math.max(0,ids.length-previous.total)};}
  const p=programSettings((await programRef(db,origin,prod,hash).get()).data());
  if(!p.promotions)fail(403,'Activá promociones en Ajustes.');
  // Snapshot de destinatarios explícitos; revalidación de consentimiento al ejecutar.

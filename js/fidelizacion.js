@@ -197,6 +197,7 @@ $('apple-benefit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const 
 
 $('reward-load-categories').onclick=()=>run($('reward-load-categories'),async()=>{const d=await api('reward-categories'),list=$('reward-category-list');list.replaceChildren();for(const category of d.categories){const button=node('button',category);button.type='button';button.onclick=()=>{const values=$('reward-categories').value.split(',').map(s=>s.trim()).filter(Boolean);if(!values.includes(category))values.push(category);$('reward-categories').value=values.join(', ');};list.append(button);}if(!d.categories.length)list.append(node('small','No se encontraron categorías.'));if(d.limited)list.append(node('small','Listado limitado a 500 recetas.'));});
 
+let marketingDraft=null;
 const marketingDate=n=>n?new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(new Date(n)):'Sin fecha';
 const marketingLabels={queued:'En espera',processing:'En proceso / revisar si se interrumpió',accepted:'Aceptado por Google',skipped:'Omitido',cancelled:'Cancelado','coupon-issued':'Cupón emitido','not-sent':'Sin envío',uncertain:'Resultado incierto'};
 function marketingTime(id){const value=$(id).value;return value?new Date(value+'-03:00').getTime():0;}
@@ -219,8 +220,11 @@ $('marketing-create').onclick=()=>run($('marketing-create'),async()=>{
  if(kind==='notice'&&!notify)throw Error('Activá el envío de aviso o elegí cupón.');
  if(kind==='coupon'&&expiresAt<=Math.max(dueAt,Date.now()))throw Error('El vencimiento debe ser posterior al envío.');
  if(!confirm('¿Guardar '+(kind==='coupon'?'cupones personales':'promoción')+' para '+ids.length+' miembro(s)? '+(dueAt?'Fecha: '+marketingDate(dueAt):'Se procesará cuando se ejecute la cola.')))return;
- const requestId=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+ const signature=JSON.stringify({ids,title,message,kind,notify,dueAt,expiresAt});
+ if(marketingDraft?.signature!==signature)marketingDraft={signature,requestId:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')};
+ const requestId=marketingDraft.requestId;
  const r=await api('marketing-create',{ids,title,message,kind,notify,dueAt,expiresAt,requestId,confirm:true});
+ marketingDraft=null;
  $('marketing-status').textContent=r.total+' destinatarios en cola · '+r.excluded+' excluidos. '+(location.hostname==='dulce-app.netlify.app'?'Requiere programador habilitado.':'En pruebas, usá Procesar campañas cuando llegue la fecha.');
  await loadMarketing();
 });

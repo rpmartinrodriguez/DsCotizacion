@@ -169,7 +169,7 @@ export default async function(request,context){
    });
    const ref=members.doc(result.id);
    const [wallet,apple]=await Promise.all([syncGoogle(ref,prod,program),syncApple(db,origin,result.id)]);
-   return json(200,{ok:true,...result,wallet,apple});
+   return json(200,{ok:true,...result,wallet,apple,coupons:activeCoupons((await ref.get()).data())});
   }
   if(profile.rol!=='master')fail(403,'Sólo administradores.');
   if(action==='retire-member'||action==='retry-revocation'){
