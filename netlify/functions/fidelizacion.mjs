@@ -45,7 +45,7 @@ export default async function(request,context){
   if(!prod&&!/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin))fail(403,'Origen no autorizado.');
   if(request.headers.get('origin')!==origin)fail(403,'Origen no autorizado.');
   const raw=await request.text();
-  if(raw.length>20000)fail(413,'Solicitud demasiado extensa.');
+  if(raw.length>200000)fail(413,'Solicitud demasiado extensa.');
   const body=JSON.parse(raw), action=body?.action;
   const svc=admin(),db=svc.db;
   const suffix=prod?'Live':'Test', members=db.collection('dsLoyaltyMembers'+suffix);
@@ -354,7 +354,7 @@ export default async function(request,context){
    tx.set(audit,{origin,card:m.card,title,message,uid,at:now,status:'intentado'});
    return now;
   });
-  try{await wallet.notify(m.card,title,message,'ds_'+audit.id,sentAt);}
+  try{await db.runTransaction(async tx=>{const current=(await tx.get(ref)).data();if(current?.state!=='registered'||current.consent!==true)fail(403,'Sin autorización vigente.');if(!current.latestWalletNotice||current.latestWalletNotice.at<=sentAt)tx.set(ref,{latestWalletNotice:{title,message,at:sentAt,id:audit.id}},{merge:true});});await wallet.update((await ref.get()).data(),programSettings((await settingsRef.get()).data()));await wallet.notify(m.card,title,message,'ds_'+audit.id,sentAt);}
   catch(e){await audit.set({status:'error o resultado incierto'},{merge:true});await ref.set({lastPushStatus:'error o resultado incierto'},{merge:true});throw e;}
   // No repetir addMessage si falla el destacado: la aceptación del aviso ya es independiente.
   let highlighted=false;
