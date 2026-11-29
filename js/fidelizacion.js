@@ -89,7 +89,7 @@ async function walletSetup(button,action){
   const d=await api(action,action==='wallet-create-test'||action==='wallet-style-test'?{confirm:true}:{});
   if(!d.exists){output.textContent='Conexión correcta. Falta crear la plantilla: '+d.classId;return;}
   const approved=String(d.reviewStatus||'').toUpperCase()==='APPROVED';
-  output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Lista para probar emisión.':' · Revisá el estado antes de emitir tarjetas.');
+  output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Lista para probar emisión.':' · Revisá el estado antes de emitir tarjetas.')+(action==='wallet-style-test'?(d.latestNoticeFirst?' · Google confirmó la primera fila Último aviso.':' · No se confirmó la prioridad del último aviso; revisá la plantilla.'):'');
  }catch(e){output.textContent=e.message;}
  finally{button.disabled=false;}
 }
@@ -208,18 +208,31 @@ async function loadMarketing(){
 }
 $('marketing-reload').onclick=()=>run($('marketing-reload'),loadMarketing);
 $('marketing-run').onclick=()=>run($('marketing-run'),async()=>{if(!confirm('¿Procesar todas las campañas pendientes que ya llegaron a su fecha? Puede enviar avisos reales a pases de prueba.'))return;await startMarketingWorker();$('marketing-status').textContent='Procesamiento solicitado. Podés actualizar el historial sin mantener esta pantalla abierta.';await loadMarketing();});
-$('marketing-create').onclick=()=>run($('marketing-create'),async()=>{
- const ids=[...pushSelected],title=$('campaign-title').value.trim(),message=$('campaign-message').value.trim(),kind=$('marketing-kind').value,notify=$('marketing-notify').checked,dueAt=marketingTime('marketing-date'),expiresAt=marketingTime('marketing-expiry');
- if(!ids.length||!title||!message)throw Error('Seleccioná clientes y completá título y mensaje.');
- if(message.length>240)throw Error('Para campañas, máximo 240 caracteres de mensaje.');
- if(kind==='notice'&&!notify)throw Error('Activá el envío de aviso o elegí cupón.');
- if(kind==='coupon'&&expiresAt<=Math.max(dueAt,Date.now()))throw Error('El vencimiento debe ser posterior al envío.');
- if(!confirm('¿Guardar '+(kind==='coupon'?'cupones personales':'promoción')+' para '+ids.length+' miembro(s)? '+(dueAt?'Fecha: '+marketingDate(dueAt):'Se procesará cuando se ejecute la cola.')))return;
- const signature=JSON.stringify({ids,title,message,kind,notify,dueAt,expiresAt});
- if(marketingDraft?.signature!==signature)marketingDraft={signature,requestId:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')};
- const requestId=marketingDraft.requestId;
- const r=await api('marketing-create',{ids,title,message,kind,notify,dueAt,expiresAt,requestId,confirm:true});
- marketingDraft=null;
- $('marketing-status').textContent=r.total+' destinatarios en cola · '+r.excluded+' excluidos. '+(location.hostname==='dulce-app.netlify.app'?'Requiere programador habilitado.':'En pruebas, usá Procesar campañas cuando llegue la fecha.');
- await loadMarketing();
-});
+
+async function startMarketingWorker(){
+ const user=auth.currentUser;if(!user)throw Error('Sesión vencida.');
+ const r=await fetch('/.netlify/functions/loyalty-marketing-background',{method:'POST',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error('La campaña quedó guardada, pero no se pudo iniciar el procesamiento. Revisá los pendientes.');
+}
+async function saveMarketing(immediate=false){
+ if(campaignBusy||!audienceSelected())return;
+ const title=$('campaign-title').value.trim(),message=$('campaign-message').value.trim(),kind=immediate?'notice':$('marketing-kind').value,notify=immediate||$('marketing-notify').checked,dueAt=immediate?0:marketingTime('marketing-date'),expiresAt=kind==='coupon'?marketingTime('marketing-expiry'):0;
+ if(!title||!message||message.length>240){$('campaign-status').textContent='Completá título y mensaje (hasta 240 caracteres).';return;}
+ if(kind==='notice'&&!notify){$('marketing-status').textContent='Activá el envío de aviso o elegí cupón.';return;}
+ if(kind==='coupon'&&expiresAt<=Math.max(dueAt,Date.now())){$('marketing-status').textContent='El vencimiento debe ser posterior al envío.';return;}
+ if(!confirm('¿'+(immediate?'Enviar ahora':'Guardar campaña de '+(kind==='coupon'?'cupones':'promoción'))+' a '+audienceLabel()+'? Los avisos pueden ser reales incluso en pruebas.'))return;
+ campaignBusy=true;updatePushCount();
+ try{
+  const selection=audiencePayload(),signature=JSON.stringify({...selection,title,message,kind,notify,dueAt,expiresAt});
+  if(marketingDraft?.signature!==signature)marketingDraft={signature,requestId:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')};
+  const r=await api('marketing-create',{...selection,title,message,kind,notify,dueAt,expiresAt,requestId:marketingDraft.requestId,confirm:true});
+  marketingDraft=null;clearTargetFilter();
+  const status='Campaña guardada. Se incluirá toda la audiencia seleccionada.';
+  $('campaign-status').textContent=status;$('marketing-status').textContent=status;
+  if(!dueAt||dueAt<=Date.now()){try{await startMarketingWorker();$('campaign-status').textContent=status+' Procesamiento solicitado al servidor. Consultá el historial.';}catch(e){$('campaign-status').textContent=e.message;}}
+  else $('marketing-status').textContent=status+' '+(location.hostname==='dulce-app.netlify.app'?'Se procesa automáticamente con el programador habilitado.':'En preview, usá Procesar pendientes cuando llegue la fecha.');
+  await loadMarketing();
+ }catch(e){$('campaign-status').textContent=e.message;$('marketing-status').textContent=e.message;}
+ finally{campaignBusy=false;renderTargets();}
+}
+$('marketing-create').onclick=()=>saveMarketing(false);
