@@ -107,6 +107,7 @@ function switchTab(name){
  for(const b of adminRoot.querySelectorAll('[data-loyal-tab]')){b.classList.toggle('active',b.dataset.loyalTab===name);b.setAttribute('aria-pressed',String(b.dataset.loyalTab===name));}
  if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
  if(name==='settings')drawPreview();
+ if(name==='clients'&&!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});
  if(name==='push'){renderTargets();if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
  if(name==='wallet'&&ready&&!locationsLoaded)loadLocations().catch(e=>{$('location-status').textContent=e.message;});
 }
@@ -171,3 +172,15 @@ $('location-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('location-
 $('local-position').onclick=()=>{const line='-33.01032428506713, -58.51843922126401';const current=$('locations').value.trim();if(current&&!confirm('¿Reemplazar las coordenadas actuales del formulario por las de Dulce Sall? Todavía no se guardará en Google.'))return;$('locations').value=line;$('location-status').textContent='Coordenadas del local cargadas. Revisá el punto y presioná Guardar ubicaciones en Wallet.';};
 $('use-position').onclick=()=>{if(!navigator.geolocation){$('location-status').textContent='Ubicación no disponible en este navegador.';return;}if(!confirm('Usá esta opción únicamente si estás físicamente en el local. ¿Continuar?'))return;$('location-status').textContent='Obteniendo ubicación del dispositivo…';navigator.geolocation.getCurrentPosition(p=>{const line=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);$('locations').value=($('locations').value.trim()?$('locations').value.trim()+'\n':'')+line;$('location-status').textContent='Coordenadas obtenidas. Precisión aproximada: '+Math.round(p.coords.accuracy)+' m. Revisá el punto antes de guardar.';},()=>{$('location-status').textContent='No se pudo obtener la ubicación. Copiá las coordenadas de Google Maps.';},{enableHighAccuracy:true,timeout:12000,maximumAge:0});};
 $('open-map').onclick=()=>{try{const p=locationValues()[0];if(!p)throw Error('Ingresá primero las coordenadas.');window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.latitude+','+p.longitude),'_blank','noopener,noreferrer');}catch(e){$('location-status').textContent=e.message;}};
+
+let retiredLoaded=false;
+async function loadRetired(){const d=await api('retired-list');const list=$('retired-list');list.replaceChildren();if(!d.rows.length)list.append(node('p','Sin bajas pendientes en los registros consultados.'));for(const m of d.rows){const row=node('div','');row.className='loyal-row loyal-movement';row.append(node('span',m.card+' · Baja pendiente'));const btn=node('button','Reintentar baja en Wallet');btn.onclick=()=>run(btn,async()=>{const r=await api('retry-revocation',{id:m.id,confirm:true});await loadRetired();status(r.revocation==='revoked'?'Baja sincronizada con Google.':'Google todavía no confirmó la baja.');});row.append(btn);list.append(row);}if(d.limited)list.append(node('p','Consulta limitada a 100 bajas.'));retiredLoaded=true;}
+$('retired-reload').onclick=()=>run($('retired-reload'),loadRetired);
+async function retire(mode,button){
+ if(!detail)return;const m=detail;
+ if(!confirm((mode==='reset'?'¿Reiniciar el registro de ':'¿Eliminar los datos activos de ')+m.name+'? Perderá el saldo de sellos y su tarjeta dejará de ser válida.'))return;
+ if(mode==='delete'&&prompt('Escribí ELIMINAR para confirmar la baja de los datos activos. Los comprobantes y auditoría se conservan.')!=='ELIMINAR')return;
+ await run(button,async()=>{const d=await api('retire-member',{id:m.id,mode,confirm:true});if(detail?.id===m.id){detail=null;$('detail').hidden=true;}rows=rows.filter(r=>r.id!==m.id);await load();await loadRetired();status('Cliente dado de baja. Puede registrarse de nuevo. '+(d.revocation==='revoked'?'Baja de Wallet confirmada.':'Baja de Wallet pendiente: reintentá desde Clientes.'));});
+}
+$('reset-member').onclick=()=>retire('reset',$('reset-member'));
+$('delete-member').onclick=()=>retire('delete',$('delete-member'));

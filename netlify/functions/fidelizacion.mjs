@@ -15,6 +15,12 @@ const validDni=v=>/^\d{7,8}$/.test(v);
 const stamps=m=>Number.isSafeInteger(m?.stamps)&&m.stamps>=0?m.stamps:0;
 const count=m=>Number.isSafeInteger(m?.purchaseCount)&&m.purchaseCount>=0?m.purchaseCount:0;
 const view=(id,m)=>({id,card:m.card,name:m.name||'',phone:m.phone||'',email:m.email||'',dni:m.dni||'',birthdate:m.birthdate||'',birthdayReminder:m.birthdayReminder===true,state:m.state,consent:m.consent===true,registeredAt:m.registeredAt||0,googleSaved:m.googleSaved===true,googleIssued:m.googleIssued===true,lastPushStatus:m.lastPushStatus||'',stamps:stamps(m),purchaseCount:count(m)});
+const notice=m=>m?.consent===true&&m.latestWalletNotice?.title?{title:m.latestWalletNotice.title,message:m.latestWalletNotice.message,at:m.latestWalletNotice.at}:null;
+const retired=m=>m?.state==='retired';
+async function revokeGoogle(card,prod){
+ if(!googleClass(prod))return 'pending';
+ try{const wallet=await googleWallet(prod);await wallet.expire(card);return 'revoked';}catch{return 'pending';}
+}
 const validContact=(name,phone,birthdate)=>name.split(/\s+/).length>=2&&/^\+?[\d\s().-]+$/.test(phone)&&phone.replace(/\D/g,'').length>=7&&phone.replace(/\D/g,'').length<=15&&validBirthdate(birthdate);
 async function claimDni(tx,index,origin,dni,id,old=''){
  if(dni===old)return;
@@ -26,7 +32,7 @@ async function claimDni(tx,index,origin,dni,id,old=''){
 }
 async function syncGoogle(ref,prod,program){
  const m=(await ref.get()).data();
- if(!m?.googleIssued)return 'not-issued';
+ if(m?.state!=='registered'||!m.googleIssued)return 'not-issued';
  try{const wallet=await googleWallet(prod);await wallet.update(m,program);return 'updated';}catch{return 'pending';}
 }
 export default async function(request,context){
@@ -66,14 +72,15 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
    if(m.state==='pending'&&m.expiresAt<Date.now())fail(410,'La invitación venció. Solicitá una nueva en el local.');
    if(action==='invite-status'){
+    if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
@@ -84,18 +91,43 @@ export default async function(request,context){
      await claimDni(tx,index,origin,dni,ref.id);
      tx.set(ref,{state:'registered',name,phone,dni,birthdate,stamps:0,purchaseCount:0,birthdayKey:birthdate.slice(5),birthdayReminder:true,consent:body.consent===true,consentAt:Date.now(),policyVersion,registeredAt:Date.now()},{merge:true});
     });
-    return json(200,{ok:true,state:'registered',card:m.card,stamps:0,purchaseCount:0,qr:await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:body.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card:m.card,name,latestNotice:null,stamps:0,purchaseCount:0,qr:await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:body.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(m.state!=='registered')fail(409,'Completá primero tu registro.');
-   if(action==='opt-out'){await ref.set({consent:false,consentAt:Date.now()},{merge:true});return json(200,{ok:true});}
+   if(action==='opt-out'){
+    await db.runTransaction(async tx=>{const current=(await tx.get(ref)).data();if(current?.state!=='registered'||current.origin!==origin)fail(410,'Tarjeta dada de baja.');tx.set(ref,{consent:false,consentAt:Date.now(),latestWalletNotice:null},{merge:true});});
+    await syncGoogle(ref,prod,program);return json(200,{ok:true});
+   }
    if(action==='google-link'){
     const wallet=await googleWallet(prod),url=await wallet.issue(m,origin,program);
-    await ref.set({googleIssued:true},{merge:true});
+    const active=await db.runTransaction(async tx=>{const current=(await tx.get(ref)).data();if(current?.state!=='registered'||current.origin!==origin)return false;tx.set(ref,{googleIssued:true},{merge:true});return true;});
+    if(!active){const result=await revokeGoogle(m.card,prod);await ref.set({revocation:result},{merge:true});fail(410,'Esta tarjeta fue dada de baja.');}
     return json(200,{ok:true,url});
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
   if(profile.rol!=='master')fail(403,'Sólo administradores.');
+  if(action==='retire-member'||action==='retry-revocation'){
+   if(!validId(body.id)||body.confirm!==true)fail(400,'Confirmación requerida.');
+   const ref=members.doc(body.id),mode=body.mode;
+   if(action==='retire-member'&&!['reset','delete'].includes(mode))fail(400,'Acción inválida.');
+   const record=await db.runTransaction(async tx=>{
+    const m=(await tx.get(ref)).data();
+    if(!m||m.origin!==origin)fail(404,'Cliente no encontrado.');
+    if(retired(m)){if(action!=='retry-revocation')fail(409,'El registro ya fue dado de baja.');return m;}
+    if(action!=='retire-member'||m.state!=='registered')fail(409,'Registro no activo.');
+    await claimDni(tx,index,origin,'',body.id,m.dni||'');
+    const tombstone={origin,card:m.card,state:'retired',mode,retiredAt:Date.now(),retiredBy:uid,revocation:'pending',consent:false,birthdayReminder:false,...(mode==='reset'?{previousStamps:stamps(m),previousPurchases:count(m)}:{})};
+    tx.set(ref,tombstone);return tombstone;
+   });
+   const revocation=record.revocation==='revoked'?'revoked':await revokeGoogle(record.card,prod);
+   await ref.set({revocation},{merge:true});
+   return json(200,{ok:true,revocation});
+  }
+  if(action==='retired-list'){
+   const snap=await members.where('state','==','retired').limit(100).get();
+   return json(200,{ok:true,rows:snap.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin&&m.revocation!=='revoked').map(({id,card,mode,retiredAt})=>({id,card,mode,retiredAt})),limited:snap.size===100});
+  }
   if(action==='program-save'){
    const p=body.program;if(!p||!validProgram(p))fail(400,'Revisá los valores del programa.');
    const config=programSettings(p);
@@ -195,7 +227,7 @@ export default async function(request,context){
   if(action==='list'){
    const query=members.orderBy('__name__').limit(101);
    const snap=await (validId(body.after)?query.startAfter(body.after):query).get();
-   const rows=snap.docs.slice(0,100).map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin).map(m=>view(m.id,m));
+   const rows=snap.docs.slice(0,100).map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin&&!retired(m)).map(m=>view(m.id,m));
    return json(200,{ok:true,rows,next:snap.size>100?snap.docs[99].id:null,googleReady:ready,production:prod,program});
   }
   if(action==='invite'){
@@ -240,14 +272,14 @@ export default async function(request,context){
    await audit.set({status:'aceptado por Google'},{merge:true});
    await db.runTransaction(async tx=>{
     const current=(await tx.get(ref)).data();
-    if(!current||current.origin!==origin)return;
+    if(!current||current.origin!==origin||current.state!=='registered')return;
     const patch={};
     if(current.lastPushAt===sentAt)patch.lastPushStatus='aceptado por Google';
-    if(current.consent===true&&(!current.latestWalletNotice||current.latestWalletNotice.at<=sentAt))patch.latestWalletNotice={title,message,at:sentAt,id:audit.id};
+    if(current.state==='registered'&&current.consent===true&&(!current.latestWalletNotice||current.latestWalletNotice.at<=sentAt))patch.latestWalletNotice={title,message,at:sentAt,id:audit.id};
     if(Object.keys(patch).length)tx.set(ref,patch,{merge:true});
    });
    const current=(await ref.get()).data(),p=programSettings((await settingsRef.get()).data());
-   if(current?.consent===true&&current.latestWalletNotice){await wallet.update(current,p);highlighted=true;}
+   if(current?.state==='registered'&&current.consent===true&&current.latestWalletNotice){await wallet.update(current,p);highlighted=true;}
   }catch(e){console.warn('wallet latest notice sync',e.walletHttp||e.status||'error');}
   return json(200,{ok:true,highlighted,message:'Google aceptó el mensaje. '+(highlighted?'Último aviso actualizado en la tarjeta. ':'Destacado pendiente; sincronizá la tarjeta sin reenviar. ')+'La entrega al dispositivo no está confirmada.'});
  }catch(e){console.error('fidelizacion',{status:e.status||500});return json(e.status||503,{ok:false,message:e.status?e.message:'No se pudo completar la operación. Revisá la conexión o configuración.'});}
