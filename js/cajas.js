@@ -661,6 +661,7 @@ export function setupCajas(app) {
                     if (tData.metodoPago === 'CuentaCorriente') {
                         throw new Error('Los consumos de saldo no se pueden editar desde Cajas.');
                     }
+                    if(tData.loyaltyMemberId&&tData.loyaltyStatus!=='reversed'&&Number(tData.total)!==nuevoTotal)throw new Error('Primero anulá los sellos vinculados desde Fidelización antes de modificar el importe.');
                     const viejoMetodo = tData.metodoPago;
                     const viejoTotal = tData.total || 0;
 
@@ -806,6 +807,7 @@ export function setupCajas(app) {
                         throw new Error('Los consumos de saldo no se pueden eliminar desde Cajas.');
                     }
 
+                    if(tData.loyaltyMemberId&&tData.loyaltyStatus!=='reversed')throw new Error('Primero anulá la compra vinculada desde Fidelización antes de eliminar el ticket.');
                     let aRestarEfvo = 0; let aRestarMP = 0;
                     if (tData.metodoPago === 'Efectivo') aRestarEfvo = tData.total;
                     else if (tData.metodoPago === 'MercadoPago') aRestarMP = tData.total;
@@ -837,7 +839,7 @@ export function setupCajas(app) {
 
             } catch(e) {
                 console.error(e);
-                alert("Error al intentar borrar el movimiento.");
+                alert(e?.message||"Error al intentar borrar el movimiento.");
             }
 
             btnEliminarTicket.disabled = false;

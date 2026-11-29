@@ -56,7 +56,7 @@ export default async function(request,context){
    const ref=members.doc(hash(body.token));
    if(action==='public-register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
-    if(!validContact(name,phone,birthdate)||(dni&&!validDni(dni))||body.accept!==true)fail(400,'Revisá los datos y aceptá el aviso de privacidad.');
+    if(!validContact(name,phone,birthdate)||!validDni(dni)||body.accept!==true)fail(400,'Revisá los datos y aceptá el aviso de privacidad.');
     const ip=context?.ip;
     if(!ip)fail(503,'No se pudo validar la conexión. Solicitá asistencia en el local.');
     const bucket=Math.floor(Date.now()/3600000);
@@ -85,7 +85,7 @@ export default async function(request,context){
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
-    if(!validContact(name,phone,birthdate)||(dni&&!validDni(dni))||body.accept!==true)fail(400,'Completá nombre y apellido, un celular válido, la fecha de nacimiento y aceptá el aviso de privacidad.');
+    if(!validContact(name,phone,birthdate)||!validDni(dni)||body.accept!==true)fail(400,'Completá nombre y apellido, un celular válido, la fecha de nacimiento y aceptá el aviso de privacidad.');
     await db.runTransaction(async tx=>{
      const current=(await tx.get(ref)).data();
      if(!current||current.state!=='pending'||current.expiresAt<Date.now())fail(409,'Invitación usada o vencida.');
@@ -107,6 +107,49 @@ export default async function(request,context){
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+  if(['pos-lookup','pos-register','pos-credit','pos-pending'].includes(action)){
+   if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
+   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward});
+   if(action==='pos-lookup'||action==='pos-register'){
+    const dni=dniOf(body.dni);if(!validDni(dni))fail(400,'Ingresá un DNI de 7 u 8 dígitos.');
+    if(action==='pos-lookup'){
+     const link=(await index.doc(hash(origin+'|'+dni)).get()).data();
+     if(!link?.memberId)return json(200,{ok:true,found:false});
+     const m=(await members.doc(link.memberId).get()).data();
+     if(m?.origin!==origin||m.state!=='registered'||m.dni!==dni)return json(200,{ok:true,found:false});
+     return json(200,{ok:true,found:true,member:small(link.memberId,m)});
+    }
+    const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate;
+    if(!validContact(name,phone,birthdate)||body.accept!==true)fail(400,'Completá los datos y confirmá la autorización del cliente.');
+    const token=randomBytes(32).toString('hex'),id=hash(token),card='DS-'+randomBytes(12).toString('hex').toUpperCase(),ref=members.doc(id);
+    const m={origin,card,state:'registered',name,phone,dni,birthdate,birthdayKey:birthdate.slice(5),birthdayReminder:true,stamps:0,purchaseCount:0,consent:body.consent===true,consentAt:Date.now(),policyVersion,registeredAt:Date.now(),createdBy:uid};
+    await db.runTransaction(async tx=>{await claimDni(tx,index,origin,dni,id);tx.set(ref,m);});
+    const url=origin+'/mi-tarjeta.html#'+token;
+    return json(200,{ok:true,member:small(id,m),url,qr:await QRCode.toDataURL(url,{width:280,margin:3,errorCorrectionLevel:'M'})});
+   }
+   if(action==='pos-pending'){
+    const snap=await db.collection('ventasMostrador').where('loyaltyPendingOrigin','==',origin).limit(100).get();
+    return json(200,{ok:true,items:snap.docs.filter(d=>profile.rol==='master'||d.data().loyaltySeller===uid).map(d=>({id:d.id,total:d.data().total})),limited:snap.size===100});
+   }
+   if(typeof body.saleId!=='string'||!/^[A-Za-z0-9_-]{10,80}$/.test(body.saleId))fail(400,'Venta inválida.');
+   const saleRef=db.collection('ventasMostrador').doc(body.saleId),reference='POS-'+body.saleId.toUpperCase(),movement=movements.doc(hash(origin+'|'+reference));
+   const result=await db.runTransaction(async tx=>{
+    const sale=(await tx.get(saleRef)).data();
+    if(!sale||sale.loyaltyOrigin!==origin||!validId(sale.loyaltyMemberId)||(profile.rol!=='master'&&sale.loyaltySeller!==uid))fail(404,'Venta vinculada no encontrada.');
+    const ref=members.doc(sale.loyaltyMemberId),m=(await tx.get(ref)).data(),old=(await tx.get(movement)).data(),p=programSettings((await tx.get(settingsRef)).data());
+    if(!m||m.origin!==origin||m.state!=='registered')fail(409,'El cliente ya no está activo. Requiere revisión administrativa.');
+    if(old){if(old.origin!==origin||old.memberId!==ref.id||old.saleId!==body.saleId||old.reversed)fail(409,'Movimiento de fidelización incompatible o anulado.');tx.set(saleRef,{loyaltyPendingOrigin:'',loyaltyStatus:'credited'},{merge:true});return {id:ref.id,name:m.name,stamps:stamps(m),added:old.stampsAwarded,goal:p.goal,reward:p.reward};}
+    if(!Number.isFinite(sale.total)||sale.total<=0||sale.total>100000000)fail(400,'Importe de venta inválido.');
+    const added=earned(sale.total,p),balance=stamps(m)+added;
+    tx.set(movement,{origin,memberId:ref.id,memberKey:hash(origin+'|'+ref.id),reference,amount:sale.total,stampsAwarded:added,at:Date.now(),uid,reversed:false,saleId:body.saleId,source:'pos'});
+    tx.set(ref,{stamps:balance,purchaseCount:count(m)+1},{merge:true});
+    tx.set(saleRef,{loyaltyPendingOrigin:'',loyaltyStatus:'credited',loyaltyStamps:added},{merge:true});
+    return {id:ref.id,name:m.name,stamps:balance,added,goal:p.goal,reward:p.reward};
+   });
+   const ref=members.doc(result.id);
+   const [wallet,apple]=await Promise.all([syncGoogle(ref,prod,program),syncApple(db,origin,result.id)]);
+   return json(200,{ok:true,...result,wallet,apple});
+  }
   if(profile.rol!=='master')fail(403,'Sólo administradores.');
   if(action==='retire-member'||action==='retry-revocation'){
    if(!validId(body.id)||body.confirm!==true)fail(400,'Confirmación requerida.');
@@ -204,7 +247,7 @@ export default async function(request,context){
    if(action==='sync-wallet')return json(200,{ok:true,wallet:await syncGoogle(ref,prod,program),apple:await syncApple(db,origin,body.id)});
    if(action==='edit-member'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
-    if(!validContact(name,phone,birthdate)||(dni&&!validDni(dni)))fail(400,'Revisá nombre, celular, nacimiento y documento.');
+    if(!validContact(name,phone,birthdate)||!validDni(dni))fail(400,'Revisá nombre, celular, nacimiento y documento.');
     await db.runTransaction(async tx=>{
      const m=(await tx.get(ref)).data();if(!m||m.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
      await claimDni(tx,index,origin,dni,body.id,m.dni||'');
@@ -230,9 +273,12 @@ export default async function(request,context){
     await db.runTransaction(async tx=>{
      const m=(await tx.get(ref)).data(),v=(await tx.get(movement)).data();
      if(!m||m.origin!==origin||m.state!=='registered'||!v||v.origin!==origin||v.memberId!==body.id)fail(404,'Compra no encontrada.');
+     const saleRef=v.source==='pos'&&v.saleId?db.collection('ventasMostrador').doc(v.saleId):null;
+     const linkedSale=saleRef?(await tx.get(saleRef)).data():null;
      const removed=movementStamps(v);
      if(v.reversed||stamps(m)<removed||count(m)<1)fail(409,'La compra ya está anulada o el saldo no permite revertirla.');
      tx.set(movement,{reversed:true,reversedAt:Date.now(),reversedBy:uid},{merge:true});
+     if(linkedSale?.loyaltyOrigin===origin&&linkedSale.loyaltyMemberId===body.id)tx.set(saleRef,{loyaltyStatus:'reversed',loyaltyPendingOrigin:''},{merge:true});
      tx.set(ref,{stamps:stamps(m)-removed,purchaseCount:count(m)-1},{merge:true});
     });
    }

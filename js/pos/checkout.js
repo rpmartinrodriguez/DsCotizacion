@@ -38,12 +38,14 @@ export const savePOSCheckout = async ({
     clientId = null,
     userId,
     userName,
-    operationId = null
+    operationId = null,
+    loyaltyMemberId = null
 }) => {
     if (!cajaId || !Array.isArray(items) || !items.length || !userId) {
         throw new Error('Faltan datos para guardar la venta.');
     }
 
+    if(loyaltyMemberId!==null&&!/^[a-f0-9]{64}$/.test(loyaltyMemberId))throw new Error('Cliente de fidelización inválido.');
     const isPrepaid = method === 'CuentaCorriente';
     if (isPrepaid !== Boolean(clientId)) {
         throw new Error('La forma de pago no coincide con la cuenta del cliente.');
@@ -161,6 +163,7 @@ export const savePOSCheckout = async ({
                 || saved.metodoPago !== method
                 || saved.total !== total
                 || (saved.cuentaCorrienteClienteId || null) !== clientId
+                || (saved.loyaltyMemberId || null) !== loyaltyMemberId
                 || !sameItems) {
                 throw new Error('El identificador de la operación ya corresponde a otra venta.');
             }
@@ -213,6 +216,7 @@ export const savePOSCheckout = async ({
             margenBrutoVentaPct: (total - totalCost) / total * 100,
             costoSnapshotVersion: 2,
             vendedor: caja.usuarioNombre || userName,
+            ...(loyaltyMemberId?{loyaltyMemberId,loyaltyOrigin:location.origin,loyaltyPendingOrigin:location.origin,loyaltySeller:userId,loyaltyStatus:'pending'}:{}),
             ...(isPrepaid ? {
                 cuentaCorrienteClienteId: clientId,
                 cuentaCorrienteNombre: clientSnap.data().nombre || '',

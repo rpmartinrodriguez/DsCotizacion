@@ -654,7 +654,13 @@
     <div id="modal-cobro" class="modal-overlay">
         <div class="modal-content card" style="max-width: 600px;">
             <h2 class="card__title" style="text-align: center; color: #ec4899; font-size: 1.8rem;">Confirmar Venta</h2>
-            <div id="cc-confirmacion" class="ds-cc-confirmacion" hidden>
+            <section id="pos-loyal-box" style="background:#fff5f9;border:1px solid #e8c4d5;border-radius:12px;padding:12px;margin-bottom:12px;color:#78324f">
+ <label style="display:flex;align-items:center;gap:8px;font-weight:700"><input type="checkbox" id="pos-loyal-member"> ¿Es miembro de Dulce Sall?</label>
+ <div id="pos-loyal-fields" hidden><div style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id="pos-loyal-dni" inputmode="numeric" maxlength="8" placeholder="DNI del cliente" aria-label="DNI" style="min-width:0;flex:1"><button type="button" class="btn-secondary" id="pos-loyal-lookup">Consultar</button></div>
+ <p id="pos-loyal-status" role="status" style="margin:4px 0;font-weight:600"></p>
+ <div id="pos-loyal-register" hidden><p>Alta rápida de cliente</p><label>Nombre y apellido<input id="pos-loyal-name" maxlength="100" autocomplete="off"></label><label>Celular<input id="pos-loyal-phone" type="tel" maxlength="35"></label><label>Fecha de nacimiento<input id="pos-loyal-birthdate" type="date"></label><label><input id="pos-loyal-accept" type="checkbox"> El cliente acepta el tratamiento de sus datos para fidelización (DNI, contacto y cumpleaños; derechos de acceso, corrección y baja en el local).</label><label><input id="pos-loyal-consent" type="checkbox"> Acepta promociones (opcional).</label><button type="button" class="btn-secondary" id="pos-loyal-create">Registrar cliente</button></div>
+ <div id="pos-loyal-qr-wrap" hidden><p>Escaneá para guardar la tarjeta individual</p><img id="pos-loyal-qr" width="130" height="130" alt="QR privado de la tarjeta"></div></div>
+ </section><div id="cc-confirmacion" class="ds-cc-confirmacion" hidden>
                 <strong id="cc-confirmar-nombre">—</strong>
                 <span id="cc-confirmar-saldo">Saldo disponible: —</span>
                 <small>El consumo se descontará del anticipo. No se suma dinero nuevo a caja.</small>
@@ -710,6 +716,8 @@
         </div>
     </div>
 
+    <div id="pos-loyal-result" hidden style="position:fixed;right:16px;bottom:16px;z-index:99999;width:min(360px,calc(100% - 32px));padding:16px;background:#fff5f9;border:1px solid #d6a3bb;border-radius:14px;box-shadow:0 6px 25px #0003;color:#78324f"><strong id="pos-loyal-result-title"></strong><p id="pos-loyal-result-text" role="status"></p><div id="pos-loyal-result-qr-wrap" hidden><p>QR privado para guardar la tarjeta</p><img id="pos-loyal-result-qr" width="130" height="130" alt="QR privado"></div><button type="button" class="btn-secondary" id="pos-loyal-result-close">Entendido</button></div>
+    <button id="pos-loyal-retry" type="button" class="btn-secondary" hidden style="position:fixed;left:16px;bottom:16px;z-index:9998">Reintentar sellos pendientes</button>
     <!-- MODAL: CIERRE DE CAJA -->
     <div id="modal-cierre" class="modal-overlay">
         <div class="modal-content card" style="max-width: 450px;">
@@ -859,7 +867,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js";
         import { firebaseConfig } from './js/firebase-config.js';
-        import { setupPOS } from './js/pos.js?v=119';
+        import { setupPOS } from './js/pos.js?v=120';
         try {
             const app = initializeApp(firebaseConfig);
             setupPOS(app);

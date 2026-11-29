@@ -12,13 +12,15 @@ import { setupManualHistory } from "./pos/manual-history.js";
 import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
-import { savePOSCheckout, toCents } from "./pos/checkout.js?v=2";
+import { savePOSCheckout, toCents } from "./pos/checkout.js?v=3";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=1";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
     const db = getFirestore(app);
     const auth = getAuth(app);
     const authorization = createAuthorization(app);
+    const loyalty=setupPOSLoyalty(auth);
     
     const cajasCollection = collection(db, 'cajas');
     const ventasCollection = collection(db, 'ventasMostrador');
@@ -159,7 +161,7 @@ export function setupPOS(app) {
         try{
             const id=pendingCheckout.id,snap=await getDocFromServer(doc(ventasCollection,id));
             if(!pendingCheckout||pendingCheckout.id!==id)return;
-            if(snap.exists()){pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
+            if(snap.exists()){if(snap.data().loyaltyMemberId)await loyalty.credit(id);pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
             else{pendingCheckout=null;alert('No se encontró ese cobro en el servidor. Podés revisar el carrito y reintentar.');}
             renderizarCarrito();actualizarMobileBarVisibility();
         }catch(e){alert('No pudimos verificar el cobro. Conservá el carrito y reintentá con conexión.');}
@@ -1294,6 +1296,7 @@ export function setupPOS(app) {
 
     if (btnCobrar) {
         btnCobrar.addEventListener('click', () => {
+            if(!pendingCheckout)loyalty.reset();void loyalty.checkPending();
             totalVentaActual = carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
             if (modalCobroTotal) modalCobroTotal.textContent = formatMoneda(totalVentaActual);
             actualizarBotonesDineroRapido();
@@ -1432,7 +1435,8 @@ export function setupPOS(app) {
     if (btnConfirmarVenta) {
         btnConfirmarVenta.addEventListener('click', async () => {
             if (checkoutInProgress || !metodoPagoSeleccionado || carritoActual.length === 0 || !cajaActiva) return;
-            checkoutInProgress=true;
+            let loyaltyMemberId;try{loyaltyMemberId=loyalty.selected();}catch(e){alert(e.message);return;}
+            checkoutInProgress=true;loyalty.lock(true);
 
             let mpReal = 0; let efectivoReal = 0;
             if (metodoPagoSeleccionado === 'MercadoPago') { mpReal = totalVentaActual; } 
@@ -1460,6 +1464,7 @@ export function setupPOS(app) {
                     cash: efectivoReal,
                     mp: mpReal,
                     clientId: selectedCC?.id || null,
+                    loyaltyMemberId,
                     items: carritoActual.map(item => ({
                         id: item.id,
                         cantidad: item.cantidad,
@@ -1488,10 +1493,13 @@ export function setupPOS(app) {
                     clientId: selectedCC?.id || null,
                     userId: currentUser.uid,
                     userName,
-                    operationId: pendingCheckout.id
+                    operationId: pendingCheckout.id,
+                    loyaltyMemberId
                 });
 
                 if (mpReal > 0 && savedCheckout?.ventaId) void notifyCommittedEvent(auth, 'mp-sale', savedCheckout.ventaId);
+                if(loyaltyMemberId)await loyalty.credit(savedCheckout.ventaId);
+                loyalty.lock(false);
                 pendingCheckout = null;
                 checkoutInProgress=false;
                 carritoActual = [];
@@ -1506,6 +1514,7 @@ export function setupPOS(app) {
             } catch (error) {
                 console.error("Error al procesar la venta:", error);
                 alert(`No se pudo registrar la venta: ${error.message || 'revisá los datos y tu conexión'}. No se modificó la caja ni el saldo si la operación fue rechazada.`);
+                loyalty.lock(false);
                 checkoutInProgress=false;
                 btnConfirmarVenta.disabled = false; btnConfirmarVenta.textContent = 'Confirmar Venta';
                 renderSmartTools();
