@@ -42,7 +42,7 @@ export async function googleWallet(production){
   const modules=[{id:'ds_progress',header:'Tu progreso',body:progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}];
   if(latest?.title&&latest?.message&&Number.isFinite(latest.at)&&member.consent===true){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
-   modules.unshift({id:'ds_latest_notice',header:'ÚLTIMO AVISO · '+date,body:('🔔 '+latest.title+' — '+latest.message).slice(0,500)});
+   modules.unshift({id:'ds_latest_headline',header:'🔔 ÚLTIMO AVISO · '+date,body:latest.title.slice(0,80)},{id:'ds_latest_notice',header:'Último aviso · '+date,body:(latest.title+' — '+latest.message).slice(0,500)});
   }
   const coupons=(Array.isArray(member.coupons)?member.coupons:[]).filter(c=>!c.usedAt&&c.expiresAt>Date.now()).slice(0,5);
   for(const c of coupons)modules.push({id:'coupon_'+c.id.slice(0,20),header:c.title,body:(c.message+' · Válido hasta '+new Date(c.expiresAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})).slice(0,500)});
@@ -67,8 +67,8 @@ export async function googleWallet(production){
   },
   async styleTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}},{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]},cardBarcodeSectionDetails:{firstTopDetail:{fieldSelector:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}},reviewStatus:'UNDER_REVIEW'};
-   const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});return {exists:true,...summary(applied),latestNoticeFirst:applied.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.[0]?.oneItem?.item?.firstValue?.fields?.[0]?.fieldPath==="object.textModulesData['ds_latest_notice']"};
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_headline']"}]}}}},{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]},cardBarcodeSectionDetails:{firstTopDetail:{fieldSelector:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}},reviewStatus:'UNDER_REVIEW'};
+   const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});return {exists:true,...summary(applied),latestNoticeFirst:applied.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.[0]?.oneItem?.item?.firstValue?.fields?.[0]?.fieldPath==="object.textModulesData['ds_latest_headline']"};
   },
   async issue(member,origin,program){
    const id=objectId(member.card);
