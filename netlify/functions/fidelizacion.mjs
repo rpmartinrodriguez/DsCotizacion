@@ -1,3 +1,4 @@
+import {syncMemberWallet,walletSyncAction} from './lib/fidelizacion-wallet-sync.mjs';
 import {marketingAction,activeCoupons,redeemCoupon} from './lib/fidelizacion-marketing.mjs';
 import {rewardCheckout,deleteLinkedSale} from './lib/fidelizacion-pos-reward.mjs';
 import {appleStatus,appleConfig,syncApple} from './lib/fidelizacion-apple.mjs';
@@ -219,6 +220,7 @@ export default async function(request,context){
    await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid},{merge:true});
    return json(200,{ok:true,program:config});
   }
+  if(['wallet-bulk-start','wallet-bulk-status'].includes(action))return json(200,{ok:true,...await walletSyncAction({db,origin,prod,uid,body})});
   if(action==='locations-get'||action==='locations-save'){
    const wallet=await googleWallet(prod);
    if(action==='locations-get')return json(200,{ok:true,...await wallet.getLocations()});
@@ -264,7 +266,7 @@ export default async function(request,context){
     const data=await movements.where('memberKey','==',hash(origin+'|'+body.id)).limit(500).get();
     return json(200,{ok:true,items:data.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.origin===origin&&v.memberId===body.id).sort((a,b)=>b.at-a.at).map(({id,reference,amount,at,reversed,reversedAt,stampsAwarded,stampsSpent,source,reward})=>({id,reference,amount,at,reversed:reversed===true,reversedAt:reversedAt||0,stampsAwarded:movementStamps({stampsAwarded}),stampsSpent:stampsSpent||0,source:source||'',reward:reward?.label||''})),limited:data.size===500});
    }
-   if(action==='sync-wallet')return json(200,{ok:true,wallet:await syncGoogle(ref,prod,program),apple:await syncApple(db,origin,body.id)});
+   if(action==='sync-wallet'){const s=await syncMemberWallet({db,origin,prod,ref,program});return json(200,{ok:true,wallet:s.google,apple:s.apple,detail:s.detail});}
    if(action==='edit-member'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
     if(!validContact(name,phone,birthdate)||!validDni(dni))fail(400,'Revisá nombre, celular, nacimiento y documento.');

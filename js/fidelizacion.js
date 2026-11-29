@@ -69,7 +69,7 @@ $('close-detail').onclick=()=>{$('detail').hidden=true;detail=null;};
 $('purchase-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('purchase-form').querySelector('button'),async()=>{const d=await api('purchase',{id,reference:$('reference').value,amount:Number($('amount').value)});if(detail?.id!==id)return;setDetail(d.member);$('purchase-form').reset();await historyList();detailStatus(walletMessage(d.wallet,'Compra registrada. Sellos actualizados.'));updateEarned();});};
 $('edit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('edit-form').querySelector('button'),async()=>{const d=await api('edit-member',{id,name:$('edit-name').value,phone:$('edit-phone').value,dni:$('edit-dni').value,birthdate:$('edit-birthdate').value,birthdayReminder:$('edit-birthday').checked,consent:$('edit-consent').checked});if(detail?.id!==id)return;setDetail(d.member);await loadBirthdays();detailStatus(walletMessage(d.wallet,'Datos guardados.'));});};
 $('history-reload').onclick=()=>run($('history-reload'),historyList);
-$('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus((d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'Google Wallet pendiente.':'Google Wallet no emitida.')+' '+appleMessage(d.apple));});
+$('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus((d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'Google Wallet: '+(d.detail||'actualización no confirmada.'):'Google Wallet no emitida.')+' '+appleMessage(d.apple));});
 $('download').onclick=()=>{if(!invite)return;const a=document.createElement('a');a.href=$('qr').src;a.download='dulce-sall-qr-registro.png';a.click();};
 
 
@@ -103,6 +103,7 @@ function switchTab(name){
  if(name==='settings')drawPreview();
  if(name==='clients'&&!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});
  if(name==='push'){renderTargets();loadMarketing().catch(e=>{$('marketing-status').textContent=e.message;});if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
+ if(name==='wallet')loadBulkWallet().catch(e=>{$('wallet-bulk-status').textContent=e.message;});
  if(name==='wallet'&&ready&&!locationsLoaded)loadLocations().catch(e=>{$('location-status').textContent=e.message;});
 }
 for(const b of adminRoot.querySelectorAll('[data-loyal-tab]'))b.onclick=()=>switchTab(b.dataset.loyalTab);
@@ -228,3 +229,25 @@ async function saveMarketing(immediate=false){
  finally{campaignBusy=false;renderTargets();}
 }
 $('marketing-create').onclick=()=>saveMarketing(false);
+
+let walletBulkPoll=null;
+async function startWalletWorker(){
+ const user=auth.currentUser;if(!user)throw Error('Sesión vencida.');
+ const r=await fetch('/.netlify/functions/loyalty-wallet-sync-background',{method:'POST',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error('No se pudo iniciar el proceso. Usá Continuar pendientes.');
+}
+async function loadBulkWallet(){
+ clearTimeout(walletBulkPoll);const d=await api('wallet-bulk-status'),job=d.job,out=$('wallet-bulk-status'),counts=$('wallet-bulk-counts'),err=$('wallet-bulk-errors'),resume=$('wallet-bulk-resume'),start=$('wallet-bulk-start');
+ if(!job){out.textContent='Todavía no hay sincronizaciones generales.';counts.hidden=true;err.hidden=true;resume.hidden=true;start.disabled=false;return;}
+ const active=['queued','running','paused'].includes(job.state),canResume=active&&(!job.leaseUntil||job.leaseUntil<=Date.now());
+ start.disabled=active;resume.hidden=!canResume;counts.hidden=false;counts.replaceChildren();
+ const labels={queued:'En cola',running:'Procesando',paused:'Pausada',completed:'Finalizada'};
+ out.textContent=(labels[job.state]||job.state)+' · '+job.processed+' clientes revisados'+(job.workerError?' · '+job.workerError:'')+(job.state==='completed'&&job.pending?' · Revisá los errores y repetí después de resolverlos.':'');
+ for(const [label,value] of [['Clientes revisados',job.processed],['Google actualizado',job.googleUpdated],['Apple aceptado',job.appleUpdated],['Sin pase emitido',job.skipped],['Con pendientes',job.pending]]){const box=node('div','');box.append(node('strong',String(value||0)),node('span',label));counts.append(box);}
+ err.hidden=!job.errors?.length;$('wallet-bulk-error-list').replaceChildren();for(const e of job.errors||[]){$('wallet-bulk-error-list').append(node('p',e.name+' · '+e.detail));}
+ if(job.pending>(job.errors||[]).length)$('wallet-bulk-error-list').append(node('small','Se muestran los primeros 30 errores.'));
+ if(active&&tab==='wallet')walletBulkPoll=setTimeout(()=>loadBulkWallet().catch(e=>{out.textContent=e.message;}),3500);
+}
+$('wallet-bulk-start').onclick=async()=>{if(!confirm('¿Sincronizar todas las tarjetas emitidas? No se enviarán promociones.'))return;const b=$('wallet-bulk-start');b.disabled=true;try{await api('wallet-bulk-start',{confirm:true});await startWalletWorker();await loadBulkWallet();}catch(e){$('wallet-bulk-status').textContent=e.message;try{await loadBulkWallet();}catch{} }};
+$('wallet-bulk-resume').onclick=()=>run($('wallet-bulk-resume'),async()=>{await startWalletWorker();await loadBulkWallet();});
+$('wallet-bulk-refresh').onclick=()=>run($('wallet-bulk-refresh'),loadBulkWallet);

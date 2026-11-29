@@ -63,8 +63,19 @@ export async function googleWallet(production){
   const current=await request(path(member.card));
   if(current.classId!==classId)throw fail('La tarjeta pertenece a otra clase.',403);
   const fields=values(member,program);
-  const result=visibleCode(current)?await request(path(member.card),'PUT',cleanWalletObject(current,fields),{locationDiagnostic:true}):await request(path(member.card),'PATCH',fields,{locationDiagnostic:true});
-  if(visibleCode(result))throw fail('Google todavía conserva un código de identificación visible. Revisá la sincronización.');
+    const opts={locationDiagnostic:true},resource=path(member.card);
+  // PATCH primero: conserva los campos gestionados por Google y evita reenviar el historial.
+  let result;
+  try{result=await request(resource,'PATCH',{...fields,notifyPreference:'DO_NOT_NOTIFY',...(visibleCode(current)?{accountId:'',barcode:null,rotatingBarcode:null}:{})},opts);}
+  catch(e){if(!visibleCode(current)||e.walletHttp!==400)throw e;}
+  if(!result||visibleCode(result)){
+   result=await request(resource,'PUT',cleanWalletObject(current,fields),opts);
+  }
+  if(visibleCode(result)){
+   const checked=await request(resource);
+   if(visibleCode(checked))throw fail('Google actualizó el pase pero conserva el código anterior. No se creó una tarjeta nueva.');
+   return checked;
+  }
   return result;
  }
  return {
