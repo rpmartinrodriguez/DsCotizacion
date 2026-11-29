@@ -12,8 +12,8 @@ import { setupManualHistory } from "./pos/manual-history.js";
 import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
-import { savePOSCheckout, toCents } from "./pos/checkout.js?v=3";
-import {setupPOSLoyalty} from "./pos/loyalty.js?v=5";
+import { savePOSCheckout, toCents } from "./pos/checkout.js?v=4";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=6";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
@@ -1068,6 +1068,10 @@ export function setupPOS(app) {
             total += (Number(item.precio) || 0) * (Number(item.cantidad) || 0);
         });
 
+        loyalty.renderReward();
+        const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
+        if(reward)total=Math.round(total*100-reward.discountCents)/100;
+        const discount=document.getElementById('pos-loyal-discount');discount.hidden=!reward;discount.textContent=reward?'Premio aplicado: −'+formatMoneda(reward.discountCents/100):'';
         if (posTotalMonto) posTotalMonto.textContent = formatMoneda(total);
         if (posCobrarMonto) posCobrarMonto.textContent = formatMoneda(total);
         const chargeLabel = btnCobrar?.querySelector('span');
@@ -1160,6 +1164,7 @@ export function setupPOS(app) {
         if (btnCobrar) btnCobrar.disabled = false;
     };
 
+    loyalty.bindCart(()=>carritoActual,()=>productosDisponibles,()=>{if(!checkoutInProgress&&!pendingCheckout)renderizarCarrito();});
     if (carritoContainer) {
         carritoContainer.addEventListener('click', (e) => {
             if(checkoutInProgress||pendingCheckout){alert('Primero verificá el cobro pendiente.');return;}
@@ -1298,7 +1303,9 @@ export function setupPOS(app) {
     if (btnCobrar) {
         btnCobrar.addEventListener('click', () => {
             void loyalty.checkPending();
-            totalVentaActual = carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
+            const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
+            totalVentaActual = Math.round(carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0)*100-(reward?.discountCents||0))/100;
+            const discount=document.getElementById('pos-loyal-modal-discount');discount.hidden=!reward;discount.textContent=reward?'Premio de fidelización: −'+formatMoneda(reward.discountCents/100):'';
             if (modalCobroTotal) modalCobroTotal.textContent = formatMoneda(totalVentaActual);
             actualizarBotonesDineroRapido();
             
@@ -1437,6 +1444,7 @@ export function setupPOS(app) {
         btnConfirmarVenta.addEventListener('click', async () => {
             if (checkoutInProgress || !metodoPagoSeleccionado || carritoActual.length === 0 || !cajaActiva) return;
             const loyaltyMemberId=pendingCheckout?pendingCheckout.loyaltyMemberId:loyalty.selected();
+            const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
             checkoutInProgress=true;loyalty.freeze();loyalty.lock(true);
 
             let mpReal = 0; let efectivoReal = 0;
@@ -1466,6 +1474,7 @@ export function setupPOS(app) {
                     mp: mpReal,
                     clientId: selectedCC?.id || null,
                     loyaltyMemberId,
+                    reward,
                     items: carritoActual.map(item => ({
                         id: item.id,
                         cantidad: item.cantidad,
@@ -1480,11 +1489,12 @@ export function setupPOS(app) {
                     pendingCheckout = {
                         fingerprint: checkoutFingerprint,
                         loyaltyMemberId,
+                        reward,
                         id: doc(ventasCollection).id
                     };
                 }
 
-                const savedCheckout = await savePOSCheckout({
+                const savedCheckout = reward?await loyalty.redeem({saleId:pendingCheckout.id,cajaId:cajaActiva.id,memberId:loyaltyMemberId,productId:reward.productId,expectedDiscountCents:reward.discountCents,items:carritoActual.map(i=>({id:i.id,cantidad:i.cantidad,precio:i.precio,modoVenta:i.modoVenta||'unidad'})),method:metodoPagoSeleccionado,amountCash:Math.round(efectivoReal*100)/100,amountMP:Math.round(mpReal*100)/100,clientId:selectedCC?.id||null}):await savePOSCheckout({
                     db,
                     cajaId: cajaActiva.id,
                     items: carritoActual,
@@ -1500,7 +1510,7 @@ export function setupPOS(app) {
                 });
 
                 if (mpReal > 0 && savedCheckout?.ventaId) void notifyCommittedEvent(auth, 'mp-sale', savedCheckout.ventaId);
-                if(loyaltyMemberId)await loyalty.credit(savedCheckout.ventaId);
+                if(loyaltyMemberId&&!reward)await loyalty.credit(savedCheckout.ventaId);
                 loyalty.lock(false);loyalty.reset();
                 pendingCheckout = null;
                 checkoutInProgress=false;

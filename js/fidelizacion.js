@@ -4,7 +4,7 @@ import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
 let appleReady=false;
 let rows=[],next=null,invite='',selected=null,ready=false,detail=null,stream=null,scanning=false;
-let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true},tab='summary',qrLoaded=false;
+let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true,rewardPercent:0,rewardCategories:''},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
 async function api(action,fields={}){
  const user=auth.currentUser;if(!user)throw Error('Iniciá sesión.');
@@ -56,8 +56,8 @@ async function historyList(){
  if(d.limited)$('history').append(node('p','Se muestran hasta 500 movimientos.'));
  for(const v of d.items){
   const row=node('div','');row.className='loyal-row loyal-movement';
-  row.append(node('span',new Date(v.at).toLocaleString('es-AR')+' · '+v.reference+' · '+money(v.amount)+(v.reversed?' · Anulada':' · +'+(v.stampsAwarded??1)+' sellos')));
-  if(!v.reversed){const btn=node('button','Anular');btn.onclick=()=>{if(!confirm('¿Anular esta compra y revertir los sellos que otorgó?'))return;run(btn,async()=>{const d=await api('reverse-purchase',{id,movementId:v.id});if(detail?.id===id){setDetail(d.member);await historyList();detailStatus(walletMessage(d.wallet,'Compra anulada.'));}});};row.append(btn);}
+  row.append(node('span',new Date(v.at).toLocaleString('es-AR')+' · '+v.reference+' · '+money(v.amount)+(v.reversed?' · Anulada':' · +'+(v.stampsAwarded??1)+' sellos'+(v.stampsSpent?' · Canje −'+v.stampsSpent+' · '+v.reward:''))));
+  if(!v.reversed&&v.source==='pos'&&v.stampsSpent){row.append(node('small','Anular desde Cajas'));}else if(!v.reversed){const btn=node('button','Anular');btn.onclick=()=>{if(!confirm('¿Anular esta compra y revertir los sellos que otorgó?'))return;run(btn,async()=>{const d=await api('reverse-purchase',{id,movementId:v.id});if(detail?.id===id){setDetail(d.member);await historyList();detailStatus(walletMessage(d.wallet,'Compra anulada.'));}});};row.append(btn);}
   $('history').append(row);
  }
 }
@@ -120,8 +120,8 @@ function renderKpis(){
  for(const [name,value] of [['Clientes',active.length],['Tarjetas guardadas (consultadas)',active.filter(m=>m.googleSaved).length],['Sellos',active.reduce((s,m)=>s+(m.stamps||0),0)],['Compras',active.reduce((s,m)=>s+(m.purchaseCount||0),0)]]){const x=node('div','');x.append(node('strong',String(value)),node('span',name));$('kpis').append(x);}
  $('kpi-note').textContent=next?'Indicadores de los clientes cargados; hay más páginas.':'Indicadores de los registros cargados en este entorno.';
 }
-function fillProgram(){for(const [id,key] of [['goal','goal'],['reward','reward'],['mode','mode'],['minimum','minimum'],['per','perAmount']])$(id).value=program[key];$('program-birthdays').checked=program.birthdays;$('program-promotions').checked=program.promotions;drawPreview();updateEarned();}
-function readProgram(){return {goal:Number($('goal').value),reward:$('reward').value.trim(),mode:$('mode').value,minimum:Number($('minimum').value),perAmount:Number($('per').value),birthdays:$('program-birthdays').checked,promotions:$('program-promotions').checked};}
+function fillProgram(){for(const [id,key] of [['goal','goal'],['reward','reward'],['mode','mode'],['minimum','minimum'],['per','perAmount'],['reward-percent','rewardPercent'],['reward-categories','rewardCategories']])$(id).value=program[key];$('program-birthdays').checked=program.birthdays;$('program-promotions').checked=program.promotions;drawPreview();updateEarned();}
+function readProgram(){return {goal:Number($('goal').value),reward:$('reward').value.trim(),mode:$('mode').value,minimum:Number($('minimum').value),perAmount:Number($('per').value),birthdays:$('program-birthdays').checked,promotions:$('program-promotions').checked,rewardPercent:Number($('reward-percent').value),rewardCategories:$('reward-categories').value.trim()};}
 function drawPreview(){const p=readProgram(),goal=Math.min(100,Math.max(1,p.goal||10)),n=Math.min(3,goal);$('per-label').hidden=p.mode!=='amount';$('preview-count').textContent=n+' / '+goal+' sellos';$('preview-dots').style.setProperty('--stamp-cols',String(goal<=6?goal:5));$('preview-dots').replaceChildren();for(let i=0;i<goal;i++){const x=node('span',i<n?'✓':'');x.className=i<n?'filled':'';$('preview-dots').append(x);}$('preview-text').textContent=n===goal?'Objetivo alcanzado':('Te faltan '+(goal-n)+' sellos'+(p.reward?' para '+p.reward:'.'));}
 $('program-form').oninput=drawPreview;
 $('program-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('program-form').querySelector('button'),async()=>{const d=await api('program-save',{program:readProgram()});program=d.program;fillProgram();if(detail)setDetail(detail);else render();renderTargets();$('program-status').textContent='Ajustes guardados. Los pases ya emitidos se actualizan al sincronizar cada cliente o registrar su próxima compra.';});};
@@ -194,3 +194,5 @@ $('apple-location-load').onclick=()=>run($('apple-location-load'),async()=>showA
 $('apple-location-local').onclick=()=>{$('apple-locations').value='-33.01032428506713, -58.51843922126401';};
 $('apple-location-save').onclick=()=>run($('apple-location-save'),async()=>{const raw=$('apple-locations').value.trim();const locations=raw?raw.split(/\n+/).map(line=>{const parts=line.split(',').map(x=>x.trim());if(parts.length!==2||parts.some(x=>!/^[-+]?\d+(?:\.\d+)?$/.test(x)))throw Error('Ingresá latitud, longitud.');return {latitude:Number(parts[0]),longitude:Number(parts[1])};}):[];if(!confirm('¿Guardar ubicaciones de Apple Wallet en pruebas?'))return;showAppleLocations(await api('apple-locations',{locations,confirm:true}));});
 $('apple-benefit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id,expiry=$('apple-expiry').value;if(!expiry||!confirm('¿Actualizar este beneficio real en la tarjeta de este cliente?'))return;run(e.submitter||$('apple-benefit-form').querySelector('button'),async()=>{const d=await api('apple-benefit',{id,kind:$('apple-kind').value,title:$('apple-title').value,message:$('apple-message').value,expiresAt:new Date(expiry+'-03:00').getTime(),confirm:true});detailStatus(appleMessage(d.apple));});};
+
+$('reward-load-categories').onclick=()=>run($('reward-load-categories'),async()=>{const d=await api('reward-categories'),list=$('reward-category-list');list.replaceChildren();for(const category of d.categories){const button=node('button',category);button.type='button';button.onclick=()=>{const values=$('reward-categories').value.split(',').map(s=>s.trim()).filter(Boolean);if(!values.includes(category))values.push(category);$('reward-categories').value=values.join(', ');};list.append(button);}if(!d.categories.length)list.append(node('small','No se encontraron categorías.'));if(d.limited)list.append(node('small','Listado limitado a 500 recetas.'));});

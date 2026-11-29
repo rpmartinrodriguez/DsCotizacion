@@ -7111,3 +7111,11 @@ body.ds-pos #modal-cobro .payment-input{min-height:40px}
 body.ds-pos #modal-cobro .modal-actions,body.ds-pos #modal-cierre .modal-actions{position:sticky;bottom:-14px;background:#fff;z-index:3;padding:8px 0 2px;margin-top:4px!important;border-top:1px solid #eadbe4}
 body.ds-pos #modal-cierre .modal-actions button{min-height:42px}
 @media(max-width:560px){body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child{flex-wrap:nowrap;gap:5px}body.ds-pos .ds-pos-page-head .ds-pos-operator-badge{max-width:60%;font-size:.68rem!important}body.ds-pos #modal-cobro .quick-money-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}body.ds-pos #modal-cobro .btn-quick-money{font-size:.65rem!important}}
+
+.ds-pos-loyal-reward{background:white;border:1px solid #ce91af;border-radius:8px;padding:8px;display:grid;gap:5px;margin-top:4px}
+.ds-pos-loyal-reward>strong{color:#a53569;font-size:.85rem}
+.ds-pos-loyal-reward>small,.ds-pos-loyal-reward>label,.ds-pos-loyal-reward>p{color:#78324f;font-size:.73rem;line-height:1.3;margin:0}
+body.ds-pos .ds-pos-loyal-reward select{width:100%;min-width:0;max-width:100%;color:#54243b;background:#fff;border:1px solid #cfb4c1;padding:7px;border-radius:7px;font-size:16px}
+.ds-pos-loyal-discount{display:block;color:#47714d;font-size:.77rem;font-weight:700;padding:4px 0}
+.ds-pos-loyal-discount[hidden]{display:none!important}
+@media(min-width:992px){body.ds-pos #pantalla-pos .ds-pos-loyal-box{max-height: min(48dvh,340px);overflow-y:auto;overscroll-behavior:contain}}
