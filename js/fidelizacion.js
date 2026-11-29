@@ -28,7 +28,7 @@ function render(){
  if(!$('members').children.length)$('members').append(node('p','No hay registros para mostrar.'));
 }
 async function loadBirthdays(){const d=await api('birthdays');$('birthdays').replaceChildren();if(!d.people.length)$('birthdays').append(node('p','No hay cumpleaños registrados para hoy.'));for(const p of d.people)$('birthdays').append(node('p',p.name+' · '+p.birthdate.split('-').reverse().join('/')));}
-async function load(append=false){const d=await api('list',append?{after:next}:{});program=d.program||program;rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;appleReady=d.appleReady===true;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar')+' · Apple Wallet: '+(appleReady?'credenciales declaradas':'pendiente de habilitación');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;$('wallet-style').hidden=d.production;$('wallet-style').disabled=!ready;status('');if(!append){fillProgram();if(!qrLoaded)await loadQR().catch(e=>{$('qr-note').textContent=e.message;});await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}renderKpis();renderTargets();}
+async function load(append=false){const d=await api('list',append?{after:next}:{});program=d.program||program;rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;appleReady=d.appleReady===true;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar')+' · Apple Wallet: '+(appleReady?'credenciales declaradas':'pendiente de habilitación');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('reset-test-panel').hidden=d.production||location.hostname!=='deploy-preview-28--dulce-app.netlify.app';$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;$('wallet-style').hidden=d.production;$('wallet-style').disabled=!ready;status('');if(!append){fillProgram();if(!qrLoaded)await loadQR().catch(e=>{$('qr-note').textContent=e.message;});await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}renderKpis();renderTargets();}
 onAuthStateChanged(auth,user=>{if(user)load().catch(e=>status(e.message));else{$('admin').hidden=true;status('Iniciá sesión para continuar.');}});
 $('birthday-test').onclick=()=>run($('birthday-test'),async()=>{const d=await api('birthday-test');status(d.count===0?'No hay cumpleaños de hoy para notificar.':d.duplicate?'El aviso de hoy ya fue registrado.':'Aviso de hoy registrado; '+(d.delivered||0)+' dispositivos aceptados por FCM.');});
 $('search').oninput=render;
@@ -251,3 +251,23 @@ async function loadBulkWallet(){
 $('wallet-bulk-start').onclick=async()=>{if(!confirm('¿Sincronizar todas las tarjetas emitidas? No se enviarán promociones.'))return;const b=$('wallet-bulk-start');b.disabled=true;try{await api('wallet-bulk-start',{confirm:true});await startWalletWorker();await loadBulkWallet();}catch(e){$('wallet-bulk-status').textContent=e.message;try{await loadBulkWallet();}catch{} }};
 $('wallet-bulk-resume').onclick=()=>run($('wallet-bulk-resume'),async()=>{await startWalletWorker();await loadBulkWallet();});
 $('wallet-bulk-refresh').onclick=()=>run($('wallet-bulk-refresh'),loadBulkWallet);
+
+$('reset-test').onclick=()=>run($('reset-test'),async()=>{
+ const out=$('reset-test-status');
+ if(prompt('Esta acción da de baja TODOS los clientes de prueba y elimina campañas e historial push. No modifica ventas ni caja. Escribí BORRAR PRUEBAS para confirmar.')!=='BORRAR PRUEBAS')return;
+ let clients=0,push=0,pending=0;
+ try{
+  for(const phase of ['sync','campaigns','members','jobs','campaign-history','push']){
+   let after=null;
+   do{
+    out.textContent='Limpiando '+phase+'… '+clients+' clientes dados de baja.';
+    const d=await api('reset-test-fidelity',{phase,after,confirm:'BORRAR PRUEBAS'});
+    if(phase==='members'){clients+=d.removed||0;pending+=d.pending||0;}
+    if(phase==='push')push+=d.removed||0;
+    after=d.done?null:d.next;
+   }while(after);
+  }
+  await load();await loadRetired();await loadPushHistory();await loadMarketing();await loadBulkWallet();
+  out.textContent='Limpieza finalizada: '+clients+' clientes dados de baja y '+push+' registros push eliminados. '+(pending?pending+' bajas pendientes en Google.':'Sin bajas nuevas pendientes.');
+ }catch(e){out.textContent='Limpieza interrumpida: '+e.message+' Podés repetirla para completar los datos restantes.';}
+});

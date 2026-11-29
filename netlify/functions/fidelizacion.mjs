@@ -191,6 +191,41 @@ export default async function(request,context){
    const apple=await syncApple(db,origin,body.id);
    return json(200,{ok:true,revocation,apple});
   }
+  if(action==='reset-test-fidelity'){
+   if(prod||origin!=='https://deploy-preview-28--dulce-app.netlify.app'||body.confirm!=='BORRAR PRUEBAS')fail(403,'Limpieza exclusiva del entorno de prueba, con confirmación.');
+   const phase=body.phase;
+   if(!['campaigns','members','push','jobs','campaign-history','sync'].includes(phase))fail(400,'Etapa inválida.');
+   if(phase==='sync'){
+    const ref=db.collection('dsLoyaltyWalletSyncTest').doc(hash(origin)),j=(await ref.get()).data();
+    if(j?.leaseUntil>Date.now())fail(409,'Hay una sincronización activa. Terminá ese proceso antes de limpiar.');
+    if(j)await ref.delete();return json(200,{ok:true,done:true,removed:j?1:0});
+   }
+   if(phase==='members'){
+    const q=members.orderBy('__name__').limit(20),page=await (validId(body.after)?q.startAfter(body.after):q).get();
+    let removed=0,pending=0;
+    for(const d of page.docs){
+     const m=d.data();if(m.origin!==origin)continue;
+     if(m.state==='retired')continue;
+     const record=await db.runTransaction(async tx=>{
+      const current=(await tx.get(d.ref)).data();if(!current||current.origin!==origin||retired(current))return null;
+      await claimDni(tx,index,origin,'',d.id,current.dni||'');
+      const tombstone={origin,card:current.card,state:'retired',mode:'delete',retiredAt:Date.now(),retiredBy:uid,revocation:'pending',consent:false,birthdayReminder:false};
+      tx.set(d.ref,tombstone);return {card:current.card,issued:current.googleIssued===true||current.googleSaved===true,appleIssued:current.appleIssued===true};
+     });
+     if(!record)continue;
+     removed++;
+     const revocation=record.issued?await revokeGoogle(record.card,false):'revoked';await d.ref.set({revocation},{merge:true});
+     if(revocation!=='revoked')pending++;
+     if(record.appleIssued)await syncApple(db,origin,d.id);
+    }
+    return json(200,{ok:true,removed,pending,done:page.size<20,next:page.docs.at(-1)?.id||null});
+   }
+   const col=db.collection(({campaigns:'dsLoyaltyCampaignsTest','campaign-history':'dsLoyaltyCampaignsTest',push:'dsLoyaltyPushTest',jobs:'dsLoyaltyCampaignJobsTest'})[phase]);
+   const q=col.orderBy('__name__').limit(50),page=await (validId(body.after)?q.startAfter(body.after):q).get();
+   const docs=page.docs.filter(d=>d.data().origin===origin);
+   await db.runTransaction(async tx=>{for(const d of docs){if(phase==='campaigns')tx.set(d.ref,{cancelled:true,cancelledAt:Date.now(),queueKey:''},{merge:true});else tx.delete(d.ref);}});
+   return json(200,{ok:true,removed:docs.length,done:page.size<50,next:page.docs.at(-1)?.id||null});
+  }
   if(action==='retired-list'){
    const snap=await members.where('state','==','retired').limit(100).get();
    return json(200,{ok:true,rows:snap.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin&&m.revocation!=='revoked').map(({id,card,mode,retiredAt})=>({id,card,mode,retiredAt})),limited:snap.size===100});
