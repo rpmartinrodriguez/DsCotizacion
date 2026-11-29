@@ -255,7 +255,7 @@
  <div id="pos-loyal-member-info" class="ds-pos-loyal-member-info" hidden><div class="ds-pos-loyal-member-line"><div><small>MIEMBRO ACTIVO</small><strong id="pos-loyal-name-display"></strong></div><b id="pos-loyal-balance"></b></div><div id="pos-loyal-dots" class="ds-pos-loyal-dots" aria-hidden="true"></div><small id="pos-loyal-progress"></small><div id="pos-loyal-coupons" class="ds-pos-loyal-coupons" hidden></div><div id="pos-loyal-reward" class="ds-pos-loyal-reward" hidden><strong>¡Premio disponible!</strong><small id="pos-loyal-reward-label"></small><label for="pos-loyal-reward-product">Aplicar a un producto de esta venta</label><select id="pos-loyal-reward-product" aria-label="Producto para canjear premio"><option value="">Sin canjear premio</option></select><p id="pos-loyal-reward-note"></p></div></div>
  <button type="button" id="pos-loyal-open-register" class="btn-secondary ds-pos-loyal-register-button" hidden>+ Registrar miembro</button>
  <div id="pos-loyal-register" class="ds-pos-loyal-register" hidden><strong>Alta rápida de cliente</strong><label>Nombre y apellido<input id="pos-loyal-name" maxlength="100" autocomplete="off"></label><label>Celular<input id="pos-loyal-phone" type="tel" maxlength="35"></label><label>Fecha de nacimiento<input id="pos-loyal-birthdate" type="date"></label><label class="ds-pos-loyal-consent"><input id="pos-loyal-accept" type="checkbox"> El cliente acepta el tratamiento de sus datos para fidelización (DNI, contacto y cumpleaños; derechos de acceso, corrección y baja en el local).</label><label class="ds-pos-loyal-consent"><input id="pos-loyal-consent" type="checkbox"> Acepta promociones (opcional).</label><button type="button" class="btn-primary" id="pos-loyal-create">Registrar cliente</button></div>
- <div id="pos-loyal-qr-wrap" class="ds-pos-loyal-qr" hidden><p>Escaneá para guardar la tarjeta individual</p><img id="pos-loyal-qr" width="130" height="130" alt="QR privado de la tarjeta"></div></div>
+ <div id="pos-loyal-link-wrap" class="ds-pos-loyal-qr" hidden><p>Compartí el enlace privado sólo con este cliente para que guarde su tarjeta.</p><button type="button" id="pos-loyal-copy-link" class="btn-secondary">Copiar enlace de tarjeta</button></div></div>
  </section>
                     <div class="cart-lista ds-pos-cart-list" id="carrito-pos-container">
                         <div class="ds-cart-empty">
@@ -719,7 +719,7 @@
         </div>
     </div>
 
-    <div id="pos-loyal-result" hidden style="position:fixed;right:16px;bottom:16px;z-index:99999;width:min(360px,calc(100% - 32px));padding:16px;background:#fff5f9;border:1px solid #d6a3bb;border-radius:14px;box-shadow:0 6px 25px #0003;color:#78324f"><strong id="pos-loyal-result-title"></strong><p id="pos-loyal-result-text" role="status"></p><div id="pos-loyal-result-qr-wrap" hidden><p>QR privado para guardar la tarjeta</p><img id="pos-loyal-result-qr" width="130" height="130" alt="QR privado"></div><div id="pos-loyal-result-coupons" class="ds-pos-loyal-coupons" hidden></div><button type="button" class="btn-secondary" id="pos-loyal-result-close">Entendido</button></div>
+    <div id="pos-loyal-result" hidden style="position:fixed;right:16px;bottom:16px;z-index:99999;width:min(360px,calc(100% - 32px));padding:16px;background:#fff5f9;border:1px solid #d6a3bb;border-radius:14px;box-shadow:0 6px 25px #0003;color:#78324f"><strong id="pos-loyal-result-title"></strong><p id="pos-loyal-result-text" role="status"></p><div id="pos-loyal-result-link-wrap" hidden><p>Entregá el enlace privado al cliente.</p><button type="button" id="pos-loyal-result-copy-link" class="btn-secondary">Copiar enlace de tarjeta</button></div><div id="pos-loyal-result-coupons" class="ds-pos-loyal-coupons" hidden></div><button type="button" class="btn-secondary" id="pos-loyal-result-close">Entendido</button></div>
     <button id="pos-loyal-retry" type="button" class="btn-secondary" hidden style="position:fixed;left:16px;bottom:16px;z-index:9998">Reintentar sellos pendientes</button>
     <!-- MODAL: CIERRE DE CAJA -->
     <div id="modal-cierre" class="modal-overlay">
@@ -870,7 +870,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js";
         import { firebaseConfig } from './js/firebase-config.js';
-        import { setupPOS } from './js/pos.js?v=126';
+        import { setupPOS } from './js/pos.js?v=127';
         try {
             const app = initializeApp(firebaseConfig);
             setupPOS(app);

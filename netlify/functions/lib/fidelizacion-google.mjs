@@ -53,6 +53,17 @@ export async function googleWallet(production){
   return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules,...(heroImage?{heroImage}:{})};
  };
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
+ async function updateWithoutBarcode(member,program){
+  const updated=await request(path(member.card),'PATCH',{...values(member,program),barcode:null});
+  // PATCH puede conservar campos nulos; si sigue presente, reemplazar el recurso conservando sus demás campos.
+  if(!updated.barcode&&!updated.rotatingBarcode)return updated;
+  const current=await request(path(member.card));
+  if(current.classId!==classId)throw fail('La tarjeta pertenece a otra clase.',403);
+  const {barcode,rotatingBarcode,hasUsers,hasLinkedDevice,classReference,version,notifyPreference,...keep}=current;
+  const result=await request(path(member.card),'PUT',{...keep,...values(member,program),notifyPreference:'DO_NOT_NOTIFY'});
+  if(result.barcode||result.rotatingBarcode)throw fail('Google todavía conserva el código de barras. Revisá la sincronización.');
+  return result;
+ }
  return {
   inspectClass,
   async getLocations(){const c=await request(classPath);return {classId,reviewStatus:c.reviewStatus,locations:(c.merchantLocations||[]).map(({latitude,longitude})=>({latitude,longitude}))};},
@@ -67,22 +78,22 @@ export async function googleWallet(production){
   },
   async styleTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_headline']"}]}}}},{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]},cardBarcodeSectionDetails:{firstTopDetail:{fieldSelector:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}},reviewStatus:'UNDER_REVIEW'};
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_headline']"}]}}}},{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"},{fieldPath:"object.textModulesData['ds_progress']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
    const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});return {exists:true,...summary(applied),latestNoticeFirst:applied.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.[0]?.oneItem?.item?.firstValue?.fields?.[0]?.fieldPath==="object.textModulesData['ds_latest_headline']"};
   },
   async issue(member,origin,program){
    const id=objectId(member.card);
-   const obj={id,classId,state:'ACTIVE',accountId:member.card,...values(member,program),barcode:{type:'QR_CODE',value:member.card,alternateText:member.card}};
+   const obj={id,classId,state:'ACTIVE',accountId:member.card,...values(member,program)};
    let existing;
    try{existing=await request(path(member.card));}catch(e){if(e.status!==404)throw e;}
    if(!existing)await request('/loyaltyObject','POST',obj);
    else if(existing.classId!==classId)throw fail('La tarjeta pertenece a otra clase.');
-   else await request(path(member.card),'PATCH',values(member,program));
+   else await updateWithoutBarcode(member,program);
    const jwt=sign({iss:account.clientEmail,aud:'google',typ:'savetowallet',iat:now,origins:[new URL(origin).hostname],payload:{loyaltyObjects:[{id}]}},account.privateKey);
    return 'https://pay.google.com/gp/v/save/'+jwt;
   },
   async expire(card){try{const current=await request(path(card));if(current.classId!==classId)throw fail('Clase de tarjeta incorrecta.',403);await request(path(card),'PATCH',{state:'EXPIRED',heroImage:{sourceUri:{uri:(production?'https://dulce-app.netlify.app':'https://deploy-preview-28--dulce-app.netlify.app')+'/.netlify/functions/loyalty-stamps-image?goal=1&filled=0&v=1'},contentDescription:{defaultValue:{language:'es-AR',value:'Tarjeta vencida'}}},accountName:'Tarjeta dada de baja',loyaltyPoints:{label:'Sellos',balance:{string:'0'}},textModulesData:[],messages:[]});}catch(e){if(e.status!==404)throw e;}},
-  update:(member,program)=>request(path(member.card),'PATCH',values(member,program)),
+  update:updateWithoutBarcode,
   status:async card=>{try{const o=await request(path(card));return {issued:true,saved:o.hasUsers===true};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
   async notify(card,title,body,id,at){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));

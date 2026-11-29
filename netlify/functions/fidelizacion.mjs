@@ -75,7 +75,7 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
@@ -83,7 +83,7 @@ export default async function(request,context){
    if(action==='invite-status'){
     if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
@@ -94,7 +94,7 @@ export default async function(request,context){
      await claimDni(tx,index,origin,dni,ref.id);
      tx.set(ref,{state:'registered',name,phone,dni,birthdate,stamps:0,purchaseCount:0,birthdayKey:birthdate.slice(5),birthdayReminder:true,consent:body.consent===true,consentAt:Date.now(),policyVersion,registeredAt:Date.now()},{merge:true});
     });
-    return json(200,{ok:true,state:'registered',card:m.card,name,latestNotice:null,stamps:0,purchaseCount:0,qr:await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:body.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card:m.card,name,latestNotice:null,stamps:0,purchaseCount:0,consent:body.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(m.state!=='registered')fail(409,'Completá primero tu registro.');
    if(action==='opt-out'){
@@ -146,7 +146,7 @@ export default async function(request,context){
     const m={origin,card,state:'registered',name,phone,dni,birthdate,birthdayKey:birthdate.slice(5),birthdayReminder:true,stamps:0,purchaseCount:0,consent:body.consent===true,consentAt:Date.now(),policyVersion,registeredAt:Date.now(),createdBy:uid};
     await db.runTransaction(async tx=>{await claimDni(tx,index,origin,dni,id);tx.set(ref,m);});
     const url=origin+'/mi-tarjeta.html#'+token;
-    return json(200,{ok:true,member:small(id,m),url,qr:await QRCode.toDataURL(url,{width:280,margin:3,errorCorrectionLevel:'M'})});
+    return json(200,{ok:true,member:small(id,m),url});
    }
    if(action==='pos-pending'){
     const snap=await db.collection('ventasMostrador').where('loyaltyPendingOrigin','==',origin).limit(100).get();
@@ -248,13 +248,12 @@ export default async function(request,context){
   if(action==='lookup'){
    const value=clean(body.value,100),dni=dniOf(value);
    let docs=[];
-   if(/^DS-[A-F0-9]{24}$/i.test(value))docs=(await members.where('card','==',value.toUpperCase()).limit(3).get()).docs;
-   else if(validDni(dni)){
+   if(validDni(dni)){
     const link=(await index.doc(hash(origin+'|'+dni)).get()).data();
     if(link?.memberId){const s=await members.doc(link.memberId).get();if(s.exists&&s.data().dni===dni)docs=[s];}
-   }else fail(400,'Escaneá el QR de la tarjeta o ingresá el DNI.');
+   }else fail(400,'Ingresá un DNI válido de 7 u 8 dígitos.');
    const d=docs.find(d=>d.data().origin===origin&&d.data().state==='registered');
-   if(!d)fail(404,'No encontramos un cliente registrado con ese código o documento.');
+   if(!d)fail(404,'No encontramos un cliente registrado con ese DNI.');
    return json(200,{ok:true,member:view(d.id,d.data())});
   }
   if(['edit-member','purchase','reverse-purchase','history','sync-wallet'].includes(action)){
@@ -323,9 +322,8 @@ export default async function(request,context){
   if(action==='invite'){
    const token=randomBytes(32).toString('hex'),card='DS-'+randomBytes(12).toString('hex').toUpperCase();
    const url=origin+'/mi-tarjeta.html#'+token;
-   const qr=await QRCode.toDataURL(url,{width:280,margin:3,errorCorrectionLevel:'M'});
    await members.doc(hash(token)).set({origin,card,state:'pending',createdAt:Date.now(),expiresAt:Date.now()+86400000,createdBy:uid,consent:false});
-   return json(200,{ok:true,url,qr});
+   return json(200,{ok:true,url});
   }
   if(!['refresh-google','send-google'].includes(action)||!validId(body.id))fail(400,'Acción inválida.');
   const ref=members.doc(body.id),m=(await ref.get()).data();

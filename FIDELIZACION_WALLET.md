@@ -37,3 +37,7 @@ Tarjeta web mantiene logo, contador, marcas gráficas, premio y último aviso ac
 
 ## Sellos gráficos en Google Wallet
 La imagen heroImage del objeto es un PNG transparente de 1032×812 generado por loyalty-stamps-image. URL pública compartida por objetivo y sellos completados, sin nombre, documento, QR ni token privado. Cada saldo tiene su propia URL para evitar caché obsoleta; sincronización en alta, compra, anulación y actualización individual. La vista web conserva el diseño existente. La posición y tamaño finales dependen de Google. Para probar: verificar imagen pública en preview, aplicar diseño de prueba y sincronizar tarjeta existente; no hace falta eliminarla. Validar recepción de avisos y actualización de imagen en Android. Pruebas de PNG incluidas.
+
+
+## Identificación por DNI sin QR individual
+El único QR generado es el público permanente de registro. Se mantiene ID de miembro, código de objeto de Wallet y enlace privado; no se cambia ningún identificador ni saldo. Mostrador permite copiar el enlace privado al dar de alta, antes y después de cobrar. No se autoriza recuperar tarjetas sólo por DNI. La web y Apple omiten códigos; Google emite sin barcode, y al sincronizar intenta quitarlo del objeto existente (PATCH nulo y, si persiste, PUT preservando campos); verificar resultado real. Se retira el escáner de fidelización y el detalle junto al QR en la plantilla, manteniendo último aviso y sellos; sincronizar plantilla y pases existentes. No se alteran códigos de productos ni QR de inscripción. Pruebas reales pendientes.

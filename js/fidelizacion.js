@@ -3,7 +3,7 @@ import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.1
 import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
 let appleReady=false;
-let rows=[],next=null,invite='',selected=null,ready=false,detail=null,stream=null,scanning=false;
+let rows=[],next=null,invite='',selected=null,ready=false,detail=null;
 let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true,rewardPercent:0,rewardCategories:''},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
 async function api(action,fields={}){
@@ -17,11 +17,11 @@ function render(){
  const q=$('search').value.toLowerCase();$('members').replaceChildren();
  for(const m of rows.filter(m=>[m.name,m.email,m.phone,m.card,m.dni].join(' ').toLowerCase().includes(q))){
   const el=node('article','');el.className='loyal-panel loyal-client-card';
-  const heading=node('div','');heading.className='loyal-client-heading';heading.append(node('h3',m.name||'Invitación pendiente'));const indicator=node('span',m.state==='registered'?'Activo':'Pendiente');indicator.className='loyal-client-state'+(m.state==='registered'?' is-active':'');heading.append(indicator);el.append(heading,node('p',m.card),node('p',[m.email,m.phone].filter(Boolean).join(' · ')),node('p',m.birthdate?'Nacimiento: '+m.birthdate.split('-').reverse().join('/')+' · Recordatorio '+(m.birthdayReminder?'activo':'inactivo'):'Sin fecha de nacimiento'),node('p',m.state==='registered'?(m.consent?'Promociones autorizadas':'Sin autorización comercial'):'Sin registrar'),node('p','Google: '+(m.googleSaved?'Guardada (última consulta)':m.googleIssued?'Emitida, sin guardar o sin confirmar':'Sin confirmar')),node('p',m.lastPushStatus?'Último envío: '+m.lastPushStatus:'Sin envíos'));
+  const heading=node('div','');heading.className='loyal-client-heading';heading.append(node('h3',m.name||'Invitación pendiente'));const indicator=node('span',m.state==='registered'?'Activo':'Pendiente');indicator.className='loyal-client-state'+(m.state==='registered'?' is-active':'');heading.append(indicator);el.append(heading,node('p',m.dni?'DNI: '+m.dni:'DNI pendiente'),node('p',[m.email,m.phone].filter(Boolean).join(' · ')),node('p',m.birthdate?'Nacimiento: '+m.birthdate.split('-').reverse().join('/')+' · Recordatorio '+(m.birthdayReminder?'activo':'inactivo'):'Sin fecha de nacimiento'),node('p',m.state==='registered'?(m.consent?'Promociones autorizadas':'Sin autorización comercial'):'Sin registrar'),node('p','Google: '+(m.googleSaved?'Guardada (última consulta)':m.googleIssued?'Emitida, sin guardar o sin confirmar':'Sin confirmar')),node('p',m.lastPushStatus?'Último envío: '+m.lastPushStatus:'Sin envíos'));
   if(m.state==='registered'){const balance=node('p',(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras');balance.className='loyal-client-balance';el.append(balance,node('p',m.dni?'DNI: '+m.dni:'Sin DNI'));const manage=node('button','Gestionar');manage.onclick=()=>run(manage,()=>openDetail(m));el.append(manage);}
   if(m.state==='registered'&&ready){
    const refresh=node('button','Consultar Wallet');refresh.onclick=()=>run(refresh,async()=>{const s=await api('refresh-google',{id:m.id});m.googleSaved=s.saved;m.googleIssued=s.issued;render();renderTargets();status('Estado consultado.');});el.append(refresh);
-   if(program.promotions&&m.consent){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · '+m.card;$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
+   if(program.promotions&&m.consent){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · DNI '+(m.dni||'pendiente');$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
   }
   $('members').append(el);
  }
@@ -43,7 +43,7 @@ $('form').onsubmit=e=>{e.preventDefault();if(!selected)return;const b=e.submitte
 const detailStatus=t=>{$('detail-status').textContent=t;};
 const money=v=>Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 function setDetail(m){
- detail=m;$('apple-benefit-fold').hidden=!(appleReady&&m.appleIssued&&m.consent);$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras · '+m.card;
+ detail=m;$('apple-benefit-fold').hidden=!(appleReady&&m.appleIssued&&m.consent);$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras · DNI '+(m.dni||'pendiente');
  $('edit-name').value=m.name;$('edit-phone').value=m.phone;$('edit-dni').value=m.dni||'';$('edit-birthdate').value=m.birthdate||'';
  $('edit-birthday').checked=m.birthdayReminder;$('edit-consent').checked=m.consent;$('edit-consent').disabled=!m.consent;
  $('detail').hidden=false;rows=rows.map(r=>r.id===m.id?m:r);render();renderKpis();
@@ -71,15 +71,7 @@ $('edit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail
 $('history-reload').onclick=()=>run($('history-reload'),historyList);
 $('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus((d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'Google Wallet pendiente.':'Google Wallet no emitida.')+' '+appleMessage(d.apple));});
 $('download').onclick=()=>{if(!invite)return;const a=document.createElement('a');a.href=$('qr').src;a.download='dulce-sall-qr-registro.png';a.click();};
-function stopCamera(){scanning=false;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('video').hidden=true;$('camera').textContent='Escanear cámara';}
-$('camera').onclick=async()=>{
- if(scanning){stopCamera();return;}
- if(!('BarcodeDetector' in window)||!navigator.mediaDevices?.getUserMedia){$('lookup-status').textContent='Cámara no compatible en este navegador. Usá un lector QR o ingresá el DNI.';return;}
- try{const formats=await BarcodeDetector.getSupportedFormats();if(!formats.includes('qr_code'))throw Error('Este navegador no lee QR.');const detector=new BarcodeDetector({formats:['qr_code']});stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});$('video').srcObject=stream;$('video').hidden=false;await $('video').play();scanning=true;$('camera').textContent='Cerrar cámara';
- const tick=async()=>{if(!scanning)return;try{const codes=await detector.detect($('video'));const code=codes.find(c=>/^DS-[A-F0-9]{24}$/i.test(c.rawValue));if(code){stopCamera();$('lookup').value=code.rawValue;await lookup(code.rawValue);return;}}catch(e){stopCamera();$('lookup-status').textContent='No se pudo leer la cámara.';return;}if(scanning)setTimeout(tick,200);};void tick();
- }catch(e){stopCamera();$('lookup-status').textContent='No se pudo abrir la cámara. Usá el DNI o lector QR.';}
-};
-window.addEventListener('pagehide',stopCamera);
+
 
 async function walletSetup(button,action){
  const output=$('wallet-result');
@@ -104,7 +96,7 @@ walletPanel.classList.add('loyal-wallet-panel');birthPanel.classList.add('loyal-
 const panes={summary:[$('overview'),birthPanel],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('location')],push:[$('push-center'),$('send')],settings:[$('settings')]};
 for(const [name,sections] of Object.entries(panes)){const div=node('div','');div.className='loyal-pane';div.dataset.loyalPane=name;for(const s of sections)div.append(s);adminRoot.append(div);}
 function switchTab(name){
- if(!panes[name])name='summary';if(name!=='purchases')stopCamera();tab=name;
+ if(!panes[name])name='summary';tab=name;
  for(const p of adminRoot.querySelectorAll('[data-loyal-pane]'))p.hidden=p.dataset.loyalPane!==name;
  for(const b of adminRoot.querySelectorAll('[data-loyal-tab]')){b.classList.toggle('active',b.dataset.loyalTab===name);b.setAttribute('aria-pressed',String(b.dataset.loyalTab===name));}
  if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
