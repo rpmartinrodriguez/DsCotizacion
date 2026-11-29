@@ -13,7 +13,7 @@ function error(e){status(e.message);if(e.status===410){$('card').hidden=true;$('
 function show(d){
  const p=d.program||{goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000},n=d.stamps||0;
  $('client').textContent=d.name||'';$('stamps').textContent=n+' / '+p.goal+' sellos';$('purchases').textContent=(d.purchaseCount||0)+' compras';
- $('dots').replaceChildren();for(let i=0;i<p.goal;i++){const x=document.createElement('span');x.textContent=i<n?'✓':'';x.className=i<n?'filled':'';$('dots').append(x);}
+ $('dots').style.setProperty('--stamp-cols',String(p.goal<=6?p.goal:5));$('dots').replaceChildren();for(let i=0;i<p.goal;i++){const x=document.createElement('span');x.textContent=i<n?'✓':'';x.className=i<n?'filled':'';$('dots').append(x);}
  $('progress').textContent=n>=p.goal?'¡Objetivo alcanzado!'+(p.reward?' · '+p.reward:''):'Te faltan '+(p.goal-n)+' sellos'+(p.reward?' para '+p.reward:'.');
  $('rule').textContent=(p.mode==='amount'?'Un sello cada $'+p.perAmount.toLocaleString('es-AR'):'Un sello por compra')+(p.minimum?' · mínimo $'+p.minimum.toLocaleString('es-AR'):'');
  const latest=d.latestNotice;$('latest').hidden=!latest;if(latest){$('latest-title').textContent=latest.title;$('latest-message').textContent=latest.message;$('latest-date').textContent=new Date(latest.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});}
