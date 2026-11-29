@@ -1,5 +1,5 @@
 export function setupPOSLoyalty(auth){
- const $=id=>document.getElementById('pos-loyal-'+id),root=$('box'),dni=$('dni'),memberToggle=$('member'),panel=$('fields'),register=$('register'),msg=$('status'),result=$('result'),retry=$('retry');
+ const $=id=>document.getElementById('pos-loyal-'+id),root=$('box'),dni=$('dni'),register=$('register'),msg=$('status'),result=$('result'),retry=$('retry');
  let member=null,version=0,busy=false,registrationQr=null,lookupTimer=null;
  async function api(action,data={}){
   const user=auth.currentUser;if(!user)throw Error('Iniciá sesión.');
@@ -7,29 +7,37 @@ export function setupPOSLoyalty(auth){
   const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo consultar fidelización.');return d;
  }
  const normalized=()=>dni.value.replace(/\D/g,'');
- function clear(){clearTimeout(lookupTimer);version++;busy=false;member=null;registrationQr=null;register.hidden=true;$('qr-wrap').hidden=true;msg.textContent='';}
- function reset(){clear();memberToggle.checked=false;dni.value='';panel.hidden=true;for(const id of ['name','phone','birthdate'])$(id).value='';$('accept').checked=false;$('consent').checked=false;}
- function showMember(m){member=m;msg.textContent=m.name+' · '+m.stamps+' / '+m.goal+' sellos';register.hidden=true;}
- memberToggle.onchange=()=>{clear();panel.hidden=!memberToggle.checked;if(memberToggle.checked)dni.focus();};
- dni.oninput=()=>{dni.value=normalized().slice(0,8);clear();if(dni.value.length===8)lookupTimer=setTimeout(()=>{if(memberToggle.checked&&!dni.disabled)void lookup();},300);};
+ function state(value,text=''){root.dataset.state=value;msg.textContent=text;}
+ function clear(){clearTimeout(lookupTimer);version++;busy=false;member=null;registrationQr=null;register.hidden=true;$('open-register').hidden=true;$('member-info').hidden=true;$('qr-wrap').hidden=true;$('clear').hidden=!dni.value;state('idle');}
+ function reset(){dni.value='';clear();for(const id of ['name','phone','birthdate'])$(id).value='';$('accept').checked=false;$('consent').checked=false;}
+ function showMember(m){
+  member=m;state('found');register.hidden=true;$('open-register').hidden=true;$('clear').hidden=false;$('member-info').hidden=false;
+  $('name-display').textContent=m.name;$('balance').textContent=m.stamps+' / '+m.goal;
+  const dots=$('dots');dots.replaceChildren();dots.hidden=m.goal>12;
+  if(!dots.hidden)for(let i=0;i<m.goal;i++){const dot=document.createElement('span');if(i<m.stamps){dot.className='filled';dot.textContent='✓';}dots.append(dot);}
+  $('progress').textContent=m.stamps>=m.goal?'¡Objetivo alcanzado! '+(m.reward||''):'Le faltan '+(m.goal-m.stamps)+' sellos'+(m.reward?' para '+m.reward:'.');
+ }
+ $('clear').onclick=()=>{reset();dni.focus();};
+ $('open-register').onclick=()=>{register.hidden=false;$('open-register').hidden=true;$('name').focus();};
+ dni.oninput=()=>{dni.value=normalized().slice(0,8);clear();if(dni.value.length===8)lookupTimer=setTimeout(()=>{if(!dni.disabled)void lookup();},300);};
  async function lookup(){
-  clearTimeout(lookupTimer);const v=++version,doc=normalized();member=null;register.hidden=true;
-  if(!/^\d{7,8}$/.test(doc)){msg.textContent='Ingresá un DNI de 7 u 8 dígitos.';return;}
-  msg.textContent='Consultando…';busy=true;
-  try{const d=await api('pos-lookup',{dni:doc});if(v!==version)return;if(d.found)showMember(d.member);else{msg.textContent='No está registrado. Podés darlo de alta aquí.';register.hidden=false;}}catch(e){if(v===version)msg.textContent=e.message;}finally{if(v===version)busy=false;}
+  clear();const v=++version,doc=normalized();
+  if(!/^\d{7,8}$/.test(doc)){state('error','Ingresá un DNI de 7 u 8 dígitos.');return;}
+  state('loading','Consultando…');busy=true;
+  try{const d=await api('pos-lookup',{dni:doc});if(v!==version)return;if(d.found)showMember(d.member);else{state('missing','No encontramos ese DNI.');$('open-register').hidden=false;}}catch(e){if(v===version)state('error',e.message);}finally{if(v===version)busy=false;}
  }
  $('lookup').onclick=lookup;
  dni.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void lookup();}};
  $('create').onclick=async()=>{
   if(busy)return;const v=++version;busy=true;$('create').disabled=true;
-  try{const d=await api('pos-register',{dni:normalized(),name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,accept:$('accept').checked,consent:$('consent').checked});if(v!==version)return;showMember(d.member);registrationQr={id:d.member.id,src:d.qr};$('qr').src=d.qr;$('qr-wrap').hidden=false;msg.textContent+=' · Alta realizada. Mostrale el QR al cliente.';}catch(e){if(v===version)msg.textContent=e.message;}finally{if(v===version)busy=false;$('create').disabled=false;}
+  try{const d=await api('pos-register',{dni:normalized(),name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,accept:$('accept').checked,consent:$('consent').checked});if(v!==version)return;showMember(d.member);registrationQr={id:d.member.id,src:d.qr};$('qr').src=d.qr;$('qr-wrap').hidden=false;state('found','Alta realizada. Mostrale el QR al cliente.');}catch(e){if(v===version)state('error',e.message);}finally{if(v===version)busy=false;$('create').disabled=false;}
  };
- function selected(){return memberToggle.checked&&member&&!busy?member.id:null;}
+ function selected(){return member&&!busy?member.id:null;}
  async function restore(id){
   reset();if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))return;
-  memberToggle.checked=true;panel.hidden=false;msg.textContent='Recuperando miembro de la venta en espera…';const v=++version;busy=true;
-  try{const d=await api('pos-restore-member',{id});if(v!==version)return;if(d.found){dni.value=d.dni;showMember(d.member);}else msg.textContent='El miembro ya no está activo. Podés consultar otro DNI o cobrar sin fidelización.';}
-  catch(e){if(v===version)msg.textContent='No se pudo recuperar el miembro. Podés consultar el DNI o cobrar sin fidelización.';}finally{if(v===version)busy=false;}
+  state('loading','Recuperando miembro de la venta en espera…');const v=++version;busy=true;
+  try{const d=await api('pos-restore-member',{id});if(v!==version)return;if(d.found){dni.value=d.dni;showMember(d.member);}else state('missing','El miembro ya no está activo. Podés consultar otro DNI o cobrar sin fidelización.');}
+  catch(e){if(v===version)state('error','No se pudo recuperar el miembro. Podés consultar el DNI o cobrar sin fidelización.');}finally{if(v===version)busy=false;}
  }
  function lock(value){for(const e of root.querySelectorAll('input,button'))e.disabled=value;}
  function freeze(){clearTimeout(lookupTimer);version++;busy=false;}

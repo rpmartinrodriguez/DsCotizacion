@@ -100,7 +100,7 @@
             gap: 0.5rem;
         }
     </style>
-    <link rel="stylesheet" href="css/app-v2.css?v=workspace-mobile-cart-9">
+    <link rel="stylesheet" href="css/app-v2.css?v=workspace-mobile-cart-10">
     <style>body.ds-pos .ds-pos-status-dot{background:#166c47;box-shadow:0 0 0 3px #166c4719} body.ds-pos .btn-quick-money{color:#166c47;border-color:#cddfd5;background:#f2f8f4} body.ds-pos .btn-quick-money:hover{color:white;background:#166c47} body.ds-pos .ds-pos-category-chip.is-active{border-color:#166c47!important}</style>
     <style>
     body.ds-pos .ds-pos-tools.master-only{display:none!important}
@@ -248,12 +248,14 @@
                         <button type="button" id="btn-vaciar-carrito" class="ds-cart-clear-btn" hidden>Vaciar</button>
                     </div>
 
-                    <section id="pos-loyal-box" class="ds-pos-loyal-box">
- <label style="display:flex;align-items:center;gap:8px;font-weight:700"><input type="checkbox" id="pos-loyal-member"> ¿Es miembro de Dulce Sall?</label><small class="ds-pos-loyal-note">Opcional · podés cobrar sin identificar al cliente.</small>
- <div id="pos-loyal-fields" hidden><div class="ds-pos-loyal-search"><input id="pos-loyal-dni" inputmode="numeric" maxlength="8" placeholder="DNI del cliente" aria-label="DNI" style="min-width:0;flex:1"><button type="button" class="btn-secondary" id="pos-loyal-lookup">Consultar</button></div>
- <p id="pos-loyal-status" role="status" style="margin:4px 0;font-weight:600"></p>
- <div id="pos-loyal-register" class="ds-pos-loyal-register" hidden><p>Alta rápida de cliente</p><label>Nombre y apellido<input id="pos-loyal-name" maxlength="100" autocomplete="off"></label><label>Celular<input id="pos-loyal-phone" type="tel" maxlength="35"></label><label>Fecha de nacimiento<input id="pos-loyal-birthdate" type="date"></label><label><input id="pos-loyal-accept" type="checkbox"> El cliente acepta el tratamiento de sus datos para fidelización (DNI, contacto y cumpleaños; derechos de acceso, corrección y baja en el local).</label><label><input id="pos-loyal-consent" type="checkbox"> Acepta promociones (opcional).</label><button type="button" class="btn-secondary" id="pos-loyal-create">Registrar cliente</button></div>
- <div id="pos-loyal-qr-wrap" hidden><p>Escaneá para guardar la tarjeta individual</p><img id="pos-loyal-qr" width="130" height="130" alt="QR privado de la tarjeta"></div></div>
+                    <section id="pos-loyal-box" class="ds-pos-loyal-box" data-state="idle" aria-labelledby="pos-loyal-heading">
+ <div class="ds-pos-loyal-heading"><span class="ds-pos-loyal-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M4 9h16v11H4zM3 5h18v4H3zM12 5v15M12 5C8 5 6 4 7 2.5 8 1 11 2 12 5ZM12 5c4 0 6-1 5-2.5C16 1 13 2 12 5Z"/></svg></span><div><h3 id="pos-loyal-heading">Fidelización Dulce Sall</h3><small class="ds-pos-loyal-note">DNI opcional para esta venta</small></div><button type="button" id="pos-loyal-clear" class="ds-pos-loyal-clear" hidden aria-label="Quitar cliente">Quitar</button></div>
+ <div id="pos-loyal-fields"><div class="ds-pos-loyal-search"><input id="pos-loyal-dni" inputmode="numeric" maxlength="8" placeholder="DNI del cliente" aria-label="DNI del cliente" autocomplete="off"><button type="button" class="btn-primary" id="pos-loyal-lookup">Consultar</button></div>
+ <p id="pos-loyal-status" class="ds-pos-loyal-status" role="status"></p>
+ <div id="pos-loyal-member-info" class="ds-pos-loyal-member-info" hidden><div class="ds-pos-loyal-member-line"><div><small>MIEMBRO ACTIVO</small><strong id="pos-loyal-name-display"></strong></div><b id="pos-loyal-balance"></b></div><div id="pos-loyal-dots" class="ds-pos-loyal-dots" aria-hidden="true"></div><small id="pos-loyal-progress"></small></div>
+ <button type="button" id="pos-loyal-open-register" class="btn-secondary ds-pos-loyal-register-button" hidden>+ Registrar miembro</button>
+ <div id="pos-loyal-register" class="ds-pos-loyal-register" hidden><strong>Alta rápida de cliente</strong><label>Nombre y apellido<input id="pos-loyal-name" maxlength="100" autocomplete="off"></label><label>Celular<input id="pos-loyal-phone" type="tel" maxlength="35"></label><label>Fecha de nacimiento<input id="pos-loyal-birthdate" type="date"></label><label class="ds-pos-loyal-consent"><input id="pos-loyal-accept" type="checkbox"> El cliente acepta el tratamiento de sus datos para fidelización (DNI, contacto y cumpleaños; derechos de acceso, corrección y baja en el local).</label><label class="ds-pos-loyal-consent"><input id="pos-loyal-consent" type="checkbox"> Acepta promociones (opcional).</label><button type="button" class="btn-primary" id="pos-loyal-create">Registrar cliente</button></div>
+ <div id="pos-loyal-qr-wrap" class="ds-pos-loyal-qr" hidden><p>Escaneá para guardar la tarjeta individual</p><img id="pos-loyal-qr" width="130" height="130" alt="QR privado de la tarjeta"></div></div>
  </section>
                     <div class="cart-lista ds-pos-cart-list" id="carrito-pos-container">
                         <div class="ds-cart-empty">
@@ -868,7 +870,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js";
         import { firebaseConfig } from './js/firebase-config.js';
-        import { setupPOS } from './js/pos.js?v=122';
+        import { setupPOS } from './js/pos.js?v=123';
         try {
             const app = initializeApp(firebaseConfig);
             setupPOS(app);

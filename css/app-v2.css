@@ -7058,3 +7058,35 @@ body.ds-pos .ds-cart-equivalent {
 .ds-pos-loyal-register label{display:grid;gap:4px;font-size:.8rem}
 .ds-pos-loyal-register input:not([type=checkbox]){width:100%;min-width:0}
 .ds-pos-loyal-box [hidden]{display:none!important}
+
+/* Mostrador: fidelización integrada, compacta y alineada con Dulce Sall */
+body.ds-pos .ds-pos-loyal-box{background:var(--surface-color,#fff);border:1px solid #dcb4c8;border-radius:12px;padding:12px;margin:0 0 8px;color:#78324f;box-shadow:0 2px 8px #78324f0d}
+.ds-pos-loyal-heading{display:flex;align-items:center;gap:9px;min-width:0}
+.ds-pos-loyal-heading h3{margin:0;color:#78324f;font-size:.88rem;font-weight:750;line-height:1.2}
+.ds-pos-loyal-heading .ds-pos-loyal-note{font-size:.72rem;margin:3px 0 0;color:#77636e}
+.ds-pos-loyal-icon{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border-radius:10px;color:#a53569;background:#f8e8ef}
+.ds-pos-loyal-clear{margin-left:auto;background:transparent!important;color:#a53569!important;border:0!important;font-size:.74rem;padding:5px!important;cursor:pointer}
+.ds-pos-loyal-search{margin:10px 0 0}
+body.ds-pos .ds-pos-loyal-search input{height:38px;border:1px solid #cfb4c1;border-radius:8px;background:#fff;color:#33252e;font-size:.88rem;padding:7px 10px}
+body.ds-pos .ds-pos-loyal-search input:focus{outline:2px solid #d875a4;outline-offset:1px}
+body.ds-pos .ds-pos-loyal-search button{height:38px;border-radius:8px;background:#a53569;color:#fff;border:1px solid #a53569;font-size:.78rem;padding:7px 11px}
+.ds-pos-loyal-status{margin:8px 0 0;font-size:.78rem;font-weight:600;line-height:1.35;color:#78324f}
+.ds-pos-loyal-status:empty{display:none}
+.ds-pos-loyal-box[data-state=error] .ds-pos-loyal-status{color:#9b3052}
+.ds-pos-loyal-member-info{background:#f9eaf1;border:1px solid #e1b7cc;border-radius:9px;padding:9px;margin-top:9px;display:grid;gap:6px}
+.ds-pos-loyal-member-line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ds-pos-loyal-member-line>div{min-width:0}
+.ds-pos-loyal-member-line small{display:block;font-size:.62rem;letter-spacing:.04em;font-weight:800;color:#47714d}
+.ds-pos-loyal-member-line strong{display:block;font-size:.85rem;overflow-wrap:anywhere;color:#54243b}
+.ds-pos-loyal-member-line b{font-size:1.15rem;color:#a53569;white-space:nowrap}
+.ds-pos-loyal-member-info>small{font-size:.72rem;line-height:1.35;color:#78324f}
+.ds-pos-loyal-dots{display:flex;flex-wrap:wrap;gap:4px}
+.ds-pos-loyal-dots span{width:17px;height:17px;display:grid;place-items:center;border:1px solid #c995ad;background:#fff;border-radius:50%;font-size:.7rem;color:white;font-weight:700}
+.ds-pos-loyal-dots .filled{background:#a53569;border-color:#a53569}
+.ds-pos-loyal-register-button{width:100%;margin-top:7px;color:#a53569!important;border-color:#dcb4c8!important;background:#fff!important;font-size:.78rem!important}
+.ds-pos-loyal-register{margin-top:9px;padding:9px;background:#fff5f9;border:1px solid #e1b7cc;border-radius:9px;max-height:260px}
+.ds-pos-loyal-register .ds-pos-loyal-consent{display:flex;align-items:flex-start;gap:6px;font-size:.74rem;font-weight:400}
+.ds-pos-loyal-register .ds-pos-loyal-consent input{margin-top:2px}
+.ds-pos-loyal-qr{text-align:center;font-size:.76rem}
+.ds-pos-loyal-qr img{display:block;margin:5px auto;max-width:100%;border-radius:8px}
+@media(max-width:520px){body.ds-pos .ds-pos-loyal-box{padding:10px}.ds-pos-loyal-register{max-height:190px}.ds-pos-loyal-heading h3{font-size:.83rem}}
