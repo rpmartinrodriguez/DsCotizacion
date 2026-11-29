@@ -39,13 +39,16 @@ export async function googleWallet(production){
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
  const values=(member,p=defaults)=>{
   const n=Number.isSafeInteger(member.stamps)?member.stamps:0,latest=member.latestWalletNotice;
-  const marks=p.goal<=20?Array.from({length:p.goal},(_,i)=>i<n?'●':'○').join(' '):n+' / '+p.goal;
-  const modules=[{id:'ds_progress',header:'Tu progreso',body:marks+' · '+progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}];
+  const modules=[{id:'ds_progress',header:'Tu progreso',body:progress(n,p)},{id:'ds_client',header:'Cliente',body:member.name}];
   if(latest?.title&&latest?.message&&Number.isFinite(latest.at)&&member.consent===true){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
    modules.unshift({id:'ds_latest_notice',header:'Último aviso · '+date,body:('Dulce Sall · '+latest.title+' — '+latest.message).slice(0,500)});
   }
-  return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules};
+  const origin=member.origin;
+  const imageOrigin=production?'https://dulce-app.netlify.app':typeof origin==='string'&&/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin)?origin:null;
+  const filled=Math.max(0,Math.min(n,p.goal));
+  const heroImage=imageOrigin?{sourceUri:{uri:imageOrigin+'/.netlify/functions/loyalty-stamps-image?goal='+p.goal+'&filled='+filled+'&v=1'},contentDescription:{defaultValue:{language:'es-AR',value:filled+' de '+p.goal+' sellos completados'}}}:null;
+  return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules,...(heroImage?{heroImage}:{})};
  };
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
  return {
@@ -62,7 +65,7 @@ export async function googleWallet(production){
   },
   async styleTestClass(){
    if(production||classId!=='3388000000023253659.dulcesall_fidelizacion_test')throw fail('Sólo la plantilla de pruebas.',403);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.label'},{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
+   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:{cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_progress']"}]}}}},{oneItem:{item:{firstValue:{fields:[{fieldPath:"object.textModulesData['ds_latest_notice']"}]}}}}]}},reviewStatus:'UNDER_REVIEW'};
    return {exists:true,...summary(await request(classPath,'PATCH',style))};
   },
   async issue(member,origin,program){
@@ -76,7 +79,7 @@ export async function googleWallet(production){
    const jwt=sign({iss:account.clientEmail,aud:'google',typ:'savetowallet',iat:now,origins:[new URL(origin).hostname],payload:{loyaltyObjects:[{id}]}},account.privateKey);
    return 'https://pay.google.com/gp/v/save/'+jwt;
   },
-  async expire(card){try{const current=await request(path(card));if(current.classId!==classId)throw fail('Clase de tarjeta incorrecta.',403);await request(path(card),'PATCH',{state:'EXPIRED',accountName:'Tarjeta dada de baja',loyaltyPoints:{label:'Sellos',balance:{string:'0'}},textModulesData:[],messages:[]});}catch(e){if(e.status!==404)throw e;}},
+  async expire(card){try{const current=await request(path(card));if(current.classId!==classId)throw fail('Clase de tarjeta incorrecta.',403);await request(path(card),'PATCH',{state:'EXPIRED',heroImage:{sourceUri:{uri:(production?'https://dulce-app.netlify.app':'https://deploy-preview-28--dulce-app.netlify.app')+'/.netlify/functions/loyalty-stamps-image?goal=1&filled=0&v=1'},contentDescription:{defaultValue:{language:'es-AR',value:'Tarjeta vencida'}}},accountName:'Tarjeta dada de baja',loyaltyPoints:{label:'Sellos',balance:{string:'0'}},textModulesData:[],messages:[]});}catch(e){if(e.status!==404)throw e;}},
   update:(member,program)=>request(path(member.card),'PATCH',values(member,program)),
   status:async card=>{try{const o=await request(path(card));return {issued:true,saved:o.hasUsers===true};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
   async notify(card,title,body,id,at){
