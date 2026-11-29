@@ -201,7 +201,7 @@ export default async function(request,context){
     if(j)await ref.delete();return json(200,{ok:true,done:true,removed:j?1:0});
    }
    if(phase==='members'){
-    const q=members.orderBy('__name__').limit(20),page=await (validId(body.after)?q.startAfter(body.after):q).get();
+    const q=members.orderBy('__name__').limit(1),page=await ((typeof body.after==='string'&&/^[a-f0-9]{40,64}$/.test(body.after))?q.startAfter(body.after):q).get();
     let removed=0,pending=0;
     for(const d of page.docs){
      const m=d.data();if(m.origin!==origin)continue;
@@ -218,10 +218,10 @@ export default async function(request,context){
      if(revocation!=='revoked')pending++;
      if(record.appleIssued)await syncApple(db,origin,d.id);
     }
-    return json(200,{ok:true,removed,pending,done:page.size<20,next:page.docs.at(-1)?.id||null});
+    return json(200,{ok:true,removed,pending,done:page.size<1,next:page.docs.at(-1)?.id||null});
    }
    const col=db.collection(({campaigns:'dsLoyaltyCampaignsTest','campaign-history':'dsLoyaltyCampaignsTest',push:'dsLoyaltyPushTest',jobs:'dsLoyaltyCampaignJobsTest'})[phase]);
-   const q=col.orderBy('__name__').limit(50),page=await (validId(body.after)?q.startAfter(body.after):q).get();
+   const q=col.orderBy('__name__').limit(50),page=await ((typeof body.after==='string'&&/^[a-f0-9]{40,64}$/.test(body.after))?q.startAfter(body.after):q).get();
    const docs=page.docs.filter(d=>d.data().origin===origin);
    await db.runTransaction(async tx=>{for(const d of docs){if(phase==='campaigns')tx.set(d.ref,{cancelled:true,cancelledAt:Date.now(),queueKey:''},{merge:true});else tx.delete(d.ref);}});
    return json(200,{ok:true,removed:docs.length,done:page.size<50,next:page.docs.at(-1)?.id||null});
