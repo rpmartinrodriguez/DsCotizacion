@@ -7090,3 +7090,24 @@ body.ds-pos .ds-pos-loyal-search button{height:38px;border-radius:8px;background
 .ds-pos-loyal-qr{text-align:center;font-size:.76rem}
 .ds-pos-loyal-qr img{display:block;margin:5px auto;max-width:100%;border-radius:8px}
 @media(max-width:520px){body.ds-pos .ds-pos-loyal-box{padding:10px}.ds-pos-loyal-register{max-height:190px}.ds-pos-loyal-heading h3{font-size:.83rem}}
+
+/* DNI directo: ocupa todo el ancho disponible; el cobro sigue siendo opcional. */
+body.ds-pos #pantalla-pos .ds-pos-loyal-box{margin:8px 12px 4px;max-width:calc(100% - 24px);padding:10px}
+body.ds-pos #pantalla-pos .ds-pos-loyal-search{display:block;margin-top:8px}
+body.ds-pos #pantalla-pos #pos-loyal-dni{display:block;width:100%!important;min-width:0;max-width:100%;margin:0!important;box-sizing:border-box;flex:none;font-size:16px}
+body.ds-pos.ds-app.ds-topnav-layout .ds-pos-main{padding-top:calc(var(--ds-topnav-height,72px) + 5px)!important}
+body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px!important;padding:0;min-height:0}
+body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child h1{font-size:clamp(1.15rem,2vw,1.5rem)!important;line-height:1.1;margin:0!important}
+body.ds-pos .ds-pos-page-head .ds-mini-eyebrow{font-size:.63rem;line-height:1.1}
+body.ds-pos .ds-pos-page-head .ds-pos-operator-badge{margin:0 0 0 auto!important;padding:5px 9px!important;gap:6px;align-self:center;min-width:0;width:auto;font-size:.72rem!important}
+body.ds-pos #modal-cobro.modal-overlay,body.ds-pos #modal-cierre.modal-overlay{align-items:flex-start;justify-content:center;box-sizing:border-box;padding:clamp(8px,4dvh,32px) 12px 8px!important;z-index:1200}
+body.ds-pos #modal-cobro .modal-content,body.ds-pos #modal-cierre .modal-content{margin:0!important;max-height:calc(100dvh - clamp(8px,4dvh,32px) - 8px)!important;overflow-y:auto!important;overscroll-behavior:contain;padding:14px!important}
+body.ds-pos #modal-cobro .modal-content>p.text-light{margin:0 0 8px!important;text-align:left!important;font-size:.8rem!important}
+body.ds-pos #modal-cobro .payment-methods{margin-bottom:8px!important}
+body.ds-pos #modal-cobro .btn-payment{min-height:60px;padding:6px!important}
+body.ds-pos #modal-cobro #payment-details-container{padding:9px!important;margin-bottom:8px!important}
+body.ds-pos #modal-cobro #payment-details-container .form-group{margin-bottom:6px!important}
+body.ds-pos #modal-cobro .payment-input{min-height:40px}
+body.ds-pos #modal-cobro .modal-actions,body.ds-pos #modal-cierre .modal-actions{position:sticky;bottom:-14px;background:#fff;z-index:3;padding:8px 0 2px;margin-top:4px!important;border-top:1px solid #eadbe4}
+body.ds-pos #modal-cierre .modal-actions button{min-height:42px}
+@media(max-width:560px){body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child{flex-wrap:nowrap;gap:5px}body.ds-pos .ds-pos-page-head .ds-pos-operator-badge{max-width:60%;font-size:.68rem!important}body.ds-pos #modal-cobro .quick-money-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}body.ds-pos #modal-cobro .btn-quick-money{font-size:.65rem!important}}

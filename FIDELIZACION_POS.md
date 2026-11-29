@@ -3,3 +3,5 @@ Mostrador: DNI obligatorio para altas nuevas y edición (registros existentes no
 Ajuste Mostrador: consulta de DNI opcional antes de poner en espera, no en modal de cobro. No bloquea cobro si no hay miembro confirmado (incluyendo consulta pendiente). Mantener selección al abrir/cancelar cobro, limpiar al confirmar, vaciar o estacionar carrito. Venta en espera guarda sólo ID del miembro; al restaurarla consulta el servidor. Un reintento de cobro conserva el ID original. El escáner de productos ignora teclas dentro del bloque de fidelización.
 
 DNI siempre visible, sin checkbox de miembro; consulta automática con ocho dígitos o manual con siete/ocho. Quitar limpia el vínculo. Alta rápida opcional y tarjeta compacta con saldo y progreso. Mantiene cobro sin miembro y ventas en espera. Contraste de administración actualizado sin modificar la tarjeta pública ni servicios Wallet.
+
+Ajuste visual: DNI ancho completo sin botón Consultar; consulta automática a los 7/8 dígitos (espera mayor para 7), Enter disponible. Cabecera de Mostrador más compacta, modales de cobro y cierre de caja alineados arriba con acciones accesibles y scroll de respaldo.
