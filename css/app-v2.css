@@ -7046,3 +7046,15 @@ body.ds-pos .ds-cart-equivalent {
   .ds-home-review-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ds-home-review-footer { align-items:flex-start; flex-direction:column; }
 }
+
+/* Fidelización opcional antes del cobro */
+.ds-pos-loyal-box{background:#fff5f9;border:1px solid #e8c4d5;border-radius:12px;padding:10px 12px;margin:0 0 6px;color:#78324f;min-width:0;flex-shrink:0;overflow-wrap:anywhere}
+.ds-pos-loyal-box input[type=checkbox]{width:auto;min-width:16px;flex:0 0 auto;accent-color:#a53569}
+.ds-pos-loyal-note{display:block;font-size:.75rem;margin-top:3px;color:#78324f}
+.ds-pos-loyal-search{display:flex;gap:6px;align-items:center;margin:8px 0}
+.ds-pos-loyal-search input{min-width:0;flex:1;width:100%;padding:8px}
+.ds-pos-loyal-search button{flex:0 0 auto;padding:8px;font-size:.8rem}
+.ds-pos-loyal-register{display:grid;gap:7px;max-height:240px;overflow:auto}
+.ds-pos-loyal-register label{display:grid;gap:4px;font-size:.8rem}
+.ds-pos-loyal-register input:not([type=checkbox]){width:100%;min-width:0}
+.ds-pos-loyal-box [hidden]{display:none!important}

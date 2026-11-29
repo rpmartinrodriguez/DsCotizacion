@@ -13,7 +13,7 @@ import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
 import { savePOSCheckout, toCents } from "./pos/checkout.js?v=3";
-import {setupPOSLoyalty} from "./pos/loyalty.js?v=2";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=3";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
@@ -161,7 +161,7 @@ export function setupPOS(app) {
         try{
             const id=pendingCheckout.id,snap=await getDocFromServer(doc(ventasCollection,id));
             if(!pendingCheckout||pendingCheckout.id!==id)return;
-            if(snap.exists()){if(snap.data().loyaltyMemberId)await loyalty.credit(id);pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
+            if(snap.exists()){if(snap.data().loyaltyMemberId)await loyalty.credit(id);loyalty.reset();pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
             else{pendingCheckout=null;alert('No se encontró ese cobro en el servidor. Podés revisar el carrito y reintentar.');}
             renderizarCarrito();actualizarMobileBarVisibility();
         }catch(e){alert('No pudimos verificar el cobro. Conservá el carrito y reintentá con conexión.');}
@@ -194,9 +194,9 @@ export function setupPOS(app) {
     };
     const parkCurrent=()=>{
         if(!safeToPark()||!carritoActual.length||parked.length>=20)return;
-        const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:Date.now(),items:carritoActual.map(x=>({...x})),clientId:cuentaCorrienteClienteId||null};
+        const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:Date.now(),items:carritoActual.map(x=>({...x})),clientId:cuentaCorrienteClienteId||null,loyaltyMemberId:loyalty.selected()};
         if(!saveParked([...parked,record]))return;
-        carritoActual=[];cuentaCorrienteClienteId=null;renderizarCarrito();actualizarMobileBarVisibility();setMobilePOSPanel('productos');
+        loyalty.reset();carritoActual=[];cuentaCorrienteClienteId=null;renderizarCarrito();actualizarMobileBarVisibility();setMobilePOSPanel('productos');
     };
     const renderParking=()=>{
         const list=parkingDialog.querySelector('[data-list]');list.replaceChildren();
@@ -219,10 +219,10 @@ export function setupPOS(app) {
                 }
                 if(changed&&!confirm('Cambió un precio o presentación. ¿Recuperar con los valores vigentes?'))return;
                 if(!saveParked(parked.filter(x=>x.id!==draft.id)))return;
-                carritoActual=items;cuentaCorrienteClienteId=draft.clientId||null;parkingDialog.close();renderizarCarrito();actualizarMobileBarVisibility();
+                carritoActual=items;cuentaCorrienteClienteId=draft.clientId||null;void loyalty.restore(draft.loyaltyMemberId);parkingDialog.close();renderizarCarrito();actualizarMobileBarVisibility();
             };
             const discard=document.createElement('button');discard.type='button';discard.className='btn-secondary';discard.textContent='Descartar borrador';discard.onclick=()=>{if(confirm('¿Eliminar esta venta en espera? No afecta ventas registradas.')&&saveParked(parked.filter(x=>x.id!==draft.id))){renderParking();renderSmartTools();}};
-            row.append(name,amount,restore,discard);list.append(row);
+            row.append(name,amount);if(draft.loyaltyMemberId){const memberHint=document.createElement('small');memberHint.textContent='Miembro de fidelización vinculado';row.append(memberHint);}row.append(restore,discard);list.append(row);
         }
     };
     parkBtn.onclick=parkCurrent;resumeBtn.onclick=()=>{if(safeToPark()){renderParking();parkingDialog.showModal();}};
@@ -461,7 +461,7 @@ export function setupPOS(app) {
                     datosCargados = true;
                 }
             } else {
-                cajaActiva = null;
+                loyalty.reset();cajaActiva = null;
                 datosCargados = false;
                 dataUnsubs.forEach(unsubscribe=>unsubscribe());dataUnsubs=[];
                 renderSmartTools();
@@ -997,7 +997,7 @@ export function setupPOS(app) {
     let lastKeyTime = Date.now();
 
     document.addEventListener('keydown', (e) => {
-        if (document.querySelector('dialog[open],.modal-overlay.visible')||checkoutInProgress||pendingCheckout){scanBuffer='';return;}
+        if (e.target?.closest?.('#pos-loyal-box')||document.querySelector('dialog[open],.modal-overlay.visible')||checkoutInProgress||pendingCheckout){scanBuffer='';return;}
         if (pantallaPOS && pantallaPOS.style.display === 'none') return;
         if (e.key.length > 1 && e.key !== 'Enter') return;
 
@@ -1228,7 +1228,7 @@ export function setupPOS(app) {
             if (!carritoActual.length) return;
 
             if (window.confirm('¿Vaciar toda la venta actual?')) {
-                carritoActual = [];
+                loyalty.reset();carritoActual = [];
                 renderizarCarrito();
                 setMobilePOSPanel('productos');
             }
@@ -1297,7 +1297,7 @@ export function setupPOS(app) {
 
     if (btnCobrar) {
         btnCobrar.addEventListener('click', () => {
-            if(!pendingCheckout)loyalty.reset();void loyalty.checkPending();
+            void loyalty.checkPending();
             totalVentaActual = carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
             if (modalCobroTotal) modalCobroTotal.textContent = formatMoneda(totalVentaActual);
             actualizarBotonesDineroRapido();
@@ -1436,8 +1436,8 @@ export function setupPOS(app) {
     if (btnConfirmarVenta) {
         btnConfirmarVenta.addEventListener('click', async () => {
             if (checkoutInProgress || !metodoPagoSeleccionado || carritoActual.length === 0 || !cajaActiva) return;
-            let loyaltyMemberId;try{loyaltyMemberId=loyalty.selected();}catch(e){alert(e.message);return;}
-            checkoutInProgress=true;loyalty.lock(true);
+            const loyaltyMemberId=pendingCheckout?pendingCheckout.loyaltyMemberId:loyalty.selected();
+            checkoutInProgress=true;loyalty.freeze();loyalty.lock(true);
 
             let mpReal = 0; let efectivoReal = 0;
             if (metodoPagoSeleccionado === 'MercadoPago') { mpReal = totalVentaActual; } 
@@ -1479,6 +1479,7 @@ export function setupPOS(app) {
                 if (!pendingCheckout) {
                     pendingCheckout = {
                         fingerprint: checkoutFingerprint,
+                        loyaltyMemberId,
                         id: doc(ventasCollection).id
                     };
                 }
@@ -1500,7 +1501,7 @@ export function setupPOS(app) {
 
                 if (mpReal > 0 && savedCheckout?.ventaId) void notifyCommittedEvent(auth, 'mp-sale', savedCheckout.ventaId);
                 if(loyaltyMemberId)await loyalty.credit(savedCheckout.ventaId);
-                loyalty.lock(false);
+                loyalty.lock(false);loyalty.reset();
                 pendingCheckout = null;
                 checkoutInProgress=false;
                 carritoActual = [];

@@ -107,9 +107,15 @@ export default async function(request,context){
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
-  if(['pos-lookup','pos-register','pos-credit','pos-pending'].includes(action)){
+  if(['pos-lookup','pos-register','pos-credit','pos-pending','pos-restore-member'].includes(action)){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
    const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward});
+   if(action==='pos-restore-member'){
+    if(!validId(body.id))fail(400,'Cliente inválido.');
+    const m=(await members.doc(body.id).get()).data();
+    if(m?.origin!==origin||m.state!=='registered'||!validDni(m.dni||''))return json(200,{ok:true,found:false});
+    return json(200,{ok:true,found:true,member:small(body.id,m),dni:m.dni});
+   }
    if(action==='pos-lookup'||action==='pos-register'){
     const dni=dniOf(body.dni);if(!validDni(dni))fail(400,'Ingresá un DNI de 7 u 8 dígitos.');
     if(action==='pos-lookup'){

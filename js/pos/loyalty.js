@@ -7,7 +7,7 @@ export function setupPOSLoyalty(auth){
   const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo consultar fidelización.');return d;
  }
  const normalized=()=>dni.value.replace(/\D/g,'');
- function clear(){clearTimeout(lookupTimer);version++;member=null;registrationQr=null;register.hidden=true;$('qr-wrap').hidden=true;msg.textContent='';}
+ function clear(){clearTimeout(lookupTimer);version++;busy=false;member=null;registrationQr=null;register.hidden=true;$('qr-wrap').hidden=true;msg.textContent='';}
  function reset(){clear();memberToggle.checked=false;dni.value='';panel.hidden=true;for(const id of ['name','phone','birthdate'])$(id).value='';$('accept').checked=false;$('consent').checked=false;}
  function showMember(m){member=m;msg.textContent=m.name+' · '+m.stamps+' / '+m.goal+' sellos';register.hidden=true;}
  memberToggle.onchange=()=>{clear();panel.hidden=!memberToggle.checked;if(memberToggle.checked)dni.focus();};
@@ -16,16 +16,23 @@ export function setupPOSLoyalty(auth){
   clearTimeout(lookupTimer);const v=++version,doc=normalized();member=null;register.hidden=true;
   if(!/^\d{7,8}$/.test(doc)){msg.textContent='Ingresá un DNI de 7 u 8 dígitos.';return;}
   msg.textContent='Consultando…';busy=true;
-  try{const d=await api('pos-lookup',{dni:doc});if(v!==version)return;if(d.found)showMember(d.member);else{msg.textContent='No está registrado. Podés darlo de alta aquí.';register.hidden=false;}}catch(e){if(v===version)msg.textContent=e.message;}finally{busy=false;}
+  try{const d=await api('pos-lookup',{dni:doc});if(v!==version)return;if(d.found)showMember(d.member);else{msg.textContent='No está registrado. Podés darlo de alta aquí.';register.hidden=false;}}catch(e){if(v===version)msg.textContent=e.message;}finally{if(v===version)busy=false;}
  }
  $('lookup').onclick=lookup;
  dni.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void lookup();}};
  $('create').onclick=async()=>{
   if(busy)return;const v=++version;busy=true;$('create').disabled=true;
-  try{const d=await api('pos-register',{dni:normalized(),name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,accept:$('accept').checked,consent:$('consent').checked});if(v!==version)return;showMember(d.member);registrationQr={id:d.member.id,src:d.qr};$('qr').src=d.qr;$('qr-wrap').hidden=false;msg.textContent+=' · Alta realizada. Mostrale el QR al cliente.';}catch(e){if(v===version)msg.textContent=e.message;}finally{busy=false;$('create').disabled=false;}
+  try{const d=await api('pos-register',{dni:normalized(),name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,accept:$('accept').checked,consent:$('consent').checked});if(v!==version)return;showMember(d.member);registrationQr={id:d.member.id,src:d.qr};$('qr').src=d.qr;$('qr-wrap').hidden=false;msg.textContent+=' · Alta realizada. Mostrale el QR al cliente.';}catch(e){if(v===version)msg.textContent=e.message;}finally{if(v===version)busy=false;$('create').disabled=false;}
  };
- function selected(){if(!memberToggle.checked)return null;if(busy||!member)throw Error('Consultá el DNI y seleccioná al cliente, o desmarcá ¿Es miembro? para continuar sin fidelización.');return member.id;}
+ function selected(){return memberToggle.checked&&member&&!busy?member.id:null;}
+ async function restore(id){
+  reset();if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))return;
+  memberToggle.checked=true;panel.hidden=false;msg.textContent='Recuperando miembro de la venta en espera…';const v=++version;busy=true;
+  try{const d=await api('pos-restore-member',{id});if(v!==version)return;if(d.found){dni.value=d.dni;showMember(d.member);}else msg.textContent='El miembro ya no está activo. Podés consultar otro DNI o cobrar sin fidelización.';}
+  catch(e){if(v===version)msg.textContent='No se pudo recuperar el miembro. Podés consultar el DNI o cobrar sin fidelización.';}finally{if(v===version)busy=false;}
+ }
  function lock(value){for(const e of root.querySelectorAll('input,button'))e.disabled=value;}
+ function freeze(){clearTimeout(lookupTimer);version++;busy=false;}
  function showResult(d){
   result.hidden=false;$('result-title').textContent=d.name+' · '+d.stamps+' / '+d.goal+' sellos';$('result-text').textContent=(d.added?'+'+d.added+' sello(s) acreditado(s). ':'Esta venta no suma sellos según la regla actual. ')+(d.stamps>=d.goal?'¡Objetivo alcanzado! '+(d.reward||''):'Le faltan '+(d.goal-d.stamps)+' sello(s).')+((d.wallet==='pending'||d.apple==='pending')?' Wallet pendiente de actualizar.':'');
   const ownQr=registrationQr?.id===d.id?registrationQr.src:null;$('result-qr-wrap').hidden=!ownQr;if(ownQr)$('result-qr').src=ownQr;
@@ -34,5 +41,5 @@ export function setupPOSLoyalty(auth){
  async function recover(){retry.disabled=true;try{const d=await api('pos-pending');if(!d.items.length){alert('No hay acreditaciones pendientes de tus ventas.');return;}let ok=0;for(const v of d.items)if(await credit(v.id))ok++;alert(ok+' de '+d.items.length+' acreditaciones recuperadas. No se cobraron ventas nuevas.');retry.hidden=ok===d.items.length&&!d.limited;}catch(e){alert(e.message);}finally{retry.disabled=false;}}
  retry.onclick=recover;$('result-close').onclick=()=>{result.hidden=true;};
  async function checkPending(){try{const d=await api('pos-pending');retry.hidden=!d.items.length;}catch{}}
- reset();return {reset,selected,lock,credit,checkPending};
+ reset();return {reset,selected,lock,freeze,restore,credit,checkPending};
 }
