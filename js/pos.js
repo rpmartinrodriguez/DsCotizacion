@@ -13,7 +13,7 @@ import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
 import { savePOSCheckout, toCents } from "./pos/checkout.js?v=3";
-import {setupPOSLoyalty} from "./pos/loyalty.js?v=1";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=2";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
@@ -372,6 +372,7 @@ export function setupPOS(app) {
         }
 
         currentUser = user;
+        void loyalty.checkPending();
         userName = localStorage.getItem('userName') || user.email.split('@')[0];
         userRol = localStorage.getItem('userRol') || 'empleado';
 
