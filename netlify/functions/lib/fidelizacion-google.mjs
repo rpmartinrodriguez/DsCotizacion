@@ -44,6 +44,8 @@ export async function googleWallet(production){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
    modules.unshift({id:'ds_latest_notice',header:'Último aviso · '+date,body:('Dulce Sall · '+latest.title+' — '+latest.message).slice(0,500)});
   }
+  const coupons=(Array.isArray(member.coupons)?member.coupons:[]).filter(c=>!c.usedAt&&c.expiresAt>Date.now()).slice(0,5);
+  for(const c of coupons)modules.push({id:'coupon_'+c.id.slice(0,20),header:c.title,body:(c.message+' · Válido hasta '+new Date(c.expiresAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})).slice(0,500)});
   const origin=member.origin;
   const imageOrigin=production?'https://dulce-app.netlify.app':typeof origin==='string'&&/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin)?origin:null;
   const filled=Math.max(0,Math.min(n,p.goal));

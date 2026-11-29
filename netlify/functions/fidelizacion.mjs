@@ -1,3 +1,4 @@
+import {marketingAction,activeCoupons,redeemCoupon} from './lib/fidelizacion-marketing.mjs';
 import {rewardCheckout,deleteLinkedSale} from './lib/fidelizacion-pos-reward.mjs';
 import {appleStatus,appleConfig,syncApple} from './lib/fidelizacion-apple.mjs';
 import {randomBytes} from 'node:crypto';
@@ -74,7 +75,7 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
@@ -82,7 +83,7 @@ export default async function(request,context){
    if(action==='invite-status'){
     if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
@@ -108,17 +109,22 @@ export default async function(request,context){
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+  if(typeof action==='string'&&action.startsWith('marketing-')){if(profile.rol!=='master')fail(403,'Sólo administradores.');return json(200,{ok:true,...await marketingAction({db,origin,prod,uid,body})});}
+  if(action==='pos-coupon-use'){
+   if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
+   const result=await redeemCoupon({db,origin,prod,uid,body});await Promise.all([syncGoogle(members.doc(body.id),prod,program),syncApple(db,origin,body.id)]);return json(200,{ok:true,...result});
+  }
   if(action==='reward-categories'){
    if(profile.rol!=='master')fail(403,'Sólo administradores.');const snap=await db.collection('recetas').limit(500).get();return json(200,{ok:true,categories:[...new Set(snap.docs.map(d=>d.data().categoria).filter(c=>typeof c==='string'&&c.trim()))].sort(),limited:snap.size===500});
   }
   if(action==='pos-reward-checkout'||action==='pos-delete-linked'){
    const deleting=action==='pos-delete-linked';if(profile.rol!=='master'&&profile.permisos?.[deleting?'cajas':'mostrador']!==true)fail(403,'Sin permiso para esta operación.');
    const args={db,origin,uid,profile,members,movements,settingsRef,body};const result=deleting?await deleteLinkedSale(args):await rewardCheckout(args);const ref=members.doc(result.id);
-   const [wallet,apple]=await Promise.all([syncGoogle(ref,prod,program),syncApple(db,origin,result.id)]);return json(200,{ok:true,...result,wallet,apple});
+   const [wallet,apple]=await Promise.all([syncGoogle(ref,prod,program),syncApple(db,origin,result.id)]);return json(200,{ok:true,...result,wallet,apple,coupons:activeCoupons((await ref.get()).data())});
   }
   if(['pos-lookup','pos-register','pos-credit','pos-pending','pos-restore-member'].includes(action)){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
-   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward,rewardPercent:program.rewardPercent,rewardCategories:program.rewardCategories});
+   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward,rewardPercent:program.rewardPercent,rewardCategories:program.rewardCategories,coupons:activeCoupons(m)});
    if(action==='pos-restore-member'){
     if(!validId(body.id))fail(400,'Cliente inválido.');
     const m=(await members.doc(body.id).get()).data();

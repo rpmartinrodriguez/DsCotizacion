@@ -114,7 +114,7 @@ export function createRestServices(service){
         segment(name);
         return {
             doc:id=>refFor(name,id),
-            where:(field,op,value)=>collection(name,{...opts,filter:{fieldFilter:{field:{fieldPath:field},op:({'==':'EQUAL','>=':'GREATER_THAN_OR_EQUAL'})[op],value:encode(value)}}}),
+            where:(field,op,value)=>collection(name,{...opts,filter:{fieldFilter:{field:{fieldPath:field},op:({'==':'EQUAL','>=':'GREATER_THAN_OR_EQUAL','<=':'LESS_THAN_OR_EQUAL'})[op],value:encode(value)}}}),
             orderBy:(field,direction='asc')=>collection(name,{...opts,order:[{field:{fieldPath:field},direction:direction==='desc'?'DESCENDING':'ASCENDING'}]}),
             limit:n=>collection(name,{...opts,limit:n}),
             startAfter:id=>collection(name,{...opts,startAt:{values:[{referenceValue:refFor(name,id).name}],before:false}}),
