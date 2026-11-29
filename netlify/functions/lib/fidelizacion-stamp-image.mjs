@@ -1,5 +1,4 @@
 import {deflateSync} from 'node:zlib';
-const W=1032,H=812;
 const table=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
 function chunk(type,data){
  const name=Buffer.from(type),head=Buffer.alloc(4),tail=Buffer.alloc(4);head.writeUInt32BE(data.length);
@@ -8,11 +7,11 @@ function chunk(type,data){
 }
 export function validStampCounts(goal,filled){return Number.isInteger(goal)&&goal>=1&&goal<=100&&Number.isInteger(filled)&&filled>=0&&filled<=goal;}
 export function stampImage(goal,filled,layout='google'){
- const apple=layout==='apple',W=apple?1125:1032,H=apple?432:812;
+ const apple=['apple','apple1x','apple2x'].includes(layout),scale=layout==='apple1x'?1:layout==='apple2x'?2:3,W=apple?375*scale:1032,H=apple?144*scale:812;
  if(!validStampCounts(goal,filled))throw new RangeError('Invalid stamp counts');
  const stride=W*4+1,raw=Buffer.alloc(stride*H);
  const cols=apple?Math.min(goal,Math.max(6,Math.ceil(Math.sqrt(goal*W/H)))):goal<=6?Math.ceil(goal/2):goal<=12?4:goal<=20?5:Math.ceil(Math.sqrt(goal*W/H));
- const rows=Math.ceil(goal/cols),step=Math.min((W-(apple?72:128))/cols,(H-(apple?48:128))/rows),radius=step*.37;
+ const rows=Math.ceil(goal/cols),step=Math.min((W-(apple?24*scale:128))/cols,(H-(apple?16*scale:128))/rows),radius=step*.37;
  const ink=[165,53,105],pale=[255,245,249],border=[201,149,173],white=[255,255,255];
  const point=(x,y,color,alpha)=>{const i=y*stride+1+x*4;raw[i]=color[0];raw[i+1]=color[1];raw[i+2]=color[2];raw[i+3]=Math.round(255*alpha);};
  const coverage=d=>Math.max(0,Math.min(1,.5-d));

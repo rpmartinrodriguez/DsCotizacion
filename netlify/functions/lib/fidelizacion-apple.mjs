@@ -40,16 +40,16 @@ export async function readPass(db,c,serial){
  if(!member||member.origin!==c.origin)throw fail(404,'Pase no encontrado.');
  return {ref,record,member};
 }
-export async function readProgram(db,origin){const raw=(await programRef(db,origin,false,hash).get()).data();return {program:programSettings(raw),locations:raw?.appleLocations||[]};}
+export async function readProgram(db,origin){const raw=(await programRef(db,origin,false,hash).get()).data();return {program:programSettings(raw),locations:Array.isArray(raw?.appleLocations)?raw.appleLocations.filter(l=>l&&Number.isFinite(l.latitude)&&Number.isFinite(l.longitude)&&Math.abs(l.latitude)<=90&&Math.abs(l.longitude)<=180):[]};}
 const fmtDate=n=>new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(new Date(n));
 export function passData(c,serial,m,p,locations=[],now=Date.now()){
  const active=m.state==='registered',n=active&&Number.isSafeInteger(m.stamps)?Math.max(0,m.stamps):0;
  const benefit=active&&m.consent===true&&p.promotions&&m.appleBenefit?.expiresAt>now?m.appleBenefit:null;
- const latest=active&&m.consent===true&&m.latestWalletNotice?.title?m.latestWalletNotice:null;
+ const latest=active&&m.consent===true&&p.promotions&&m.latestWalletNotice?.title?m.latestWalletNotice:null;
  const fields={headerFields:[{key:'stamps',label:'SELLOS',value:n+' / '+p.goal}],secondaryFields:[{key:'member',label:'CLIENTE',value:active?m.name:'Tarjeta dada de baja'}],auxiliaryFields:[{key:'progress',label:'TU PROGRESO',value:active?progress(n,p):'No válida'}],backFields:[{key:'reward',label:'Premio',value:p.reward||'Consultá en el local'},{key:'support',label:'Dulce Sall',value:'Consultas y baja de promociones en el local o desde tu tarjeta web privada.'}]};
  if(benefit){fields.secondaryFields.push({key:'benefit',label:benefit.kind==='birthday'?'CUMPLEAÑOS':'BENEFICIO ACTIVO',value:benefit.title});fields.backFields.unshift({key:'benefit-details',label:'Beneficio y condiciones',value:benefit.message+'\nVálido hasta '+fmtDate(benefit.expiresAt)});}
  if(latest)fields.backFields.push({key:'latest',label:'Último aviso',value:latest.title+'\n'+latest.message+'\n'+fmtDate(latest.at)});
- return {formatVersion:1,passTypeIdentifier:c.passType,teamIdentifier:c.team,serialNumber:serial,organizationName:'Dulce Sall',description:'Tarjeta de fidelización Dulce Sall',logoText:'Dulce Sall',backgroundColor:'rgb(255,150,197)',foregroundColor:'rgb(84,36,59)',labelColor:'rgb(120,50,79)',stripColor:'rgb(255,150,197)',suppressStripShine:true,webServiceURL:c.origin+'/apple-wallet',authenticationToken:authToken(c,serial),storeCard:fields,...(active?{barcodes:[{format:'PKBarcodeFormatQR',message:m.card,messageEncoding:'iso-8859-1',altText:m.card}],locations:locations.slice(0,10).map(l=>({latitude:l.latitude,longitude:l.longitude,relevantText:'Tu tarjeta Dulce Sall está disponible'}))}:{voided:true,locations:[]})};
+ return {formatVersion:1,passTypeIdentifier:c.passType,teamIdentifier:c.team,serialNumber:serial,organizationName:'Dulce Sall',description:'Tarjeta de fidelización Dulce Sall',logoText:'Dulce Sall',backgroundColor:'rgb(255,150,197)',foregroundColor:'rgb(84,36,59)',labelColor:'rgb(120,50,79)',suppressStripShine:true,webServiceURL:c.origin+'/apple-wallet',authenticationToken:authToken(c,serial),storeCard:fields,...(active?{barcodes:[{format:'PKBarcodeFormatQR',message:m.card,messageEncoding:'iso-8859-1',altText:m.card}],locations:locations.slice(0,10).map(l=>({latitude:l.latitude,longitude:l.longitude,relevantText:'Tu tarjeta Dulce Sall está disponible'}))}:{voided:true,locations:[]})};
 }
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
 function crc32(buf){let c=0xffffffff;for(const x of buf)c=crcTable[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
@@ -64,7 +64,7 @@ export function zipFiles(files){
 }
 export async function signedPass(c,serial,m,p,locations){
  const data=passData(c,serial,m,p,locations),n=m.state==='registered'?Math.max(0,Math.min(p.goal,m.stamps||0)):0;
- const files={'pass.json':Buffer.from(JSON.stringify(data)),'icon.png':c.icon,'logo.png':c.logo,'strip@3x.png':stampImage(p.goal,n,'apple')};
+ const files={'pass.json':Buffer.from(JSON.stringify(data)),'icon.png':c.icon,'logo.png':c.logo,'strip.png':stampImage(p.goal,n,'apple1x'),'strip@2x.png':stampImage(p.goal,n,'apple2x'),'strip@3x.png':stampImage(p.goal,n,'apple')};
  if(c.icon2)files['icon@2x.png']=c.icon2;if(c.logo2)files['logo@2x.png']=c.logo2;
  files['manifest.json']=Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(files).map(([k,v])=>[k,createHash('sha1').update(v).digest('hex')]))));
  const dir=await mkdtemp(join(tmpdir(),'ds-pass-'));
