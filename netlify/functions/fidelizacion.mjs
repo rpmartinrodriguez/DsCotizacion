@@ -331,7 +331,7 @@ export default async function(request,context){
   const wallet=await googleWallet(prod);
   const status=await wallet.status(m.card);
   await ref.set({googleIssued:status.issued,googleSaved:status.saved,googleCheckedAt:Date.now()},{merge:true});
-  if(action==='refresh-google')return json(200,{ok:true,...status});
+  if(action==='refresh-google'){const loc=await wallet.getLocations();return json(200,{ok:true,...status,classLocations:loc.locations.length,reviewStatus:loc.reviewStatus});}
   if(!program.promotions)fail(403,'Los avisos comerciales están desactivados en Ajustes.');
   if(!status.saved)fail(409,'La tarjeta no figura guardada en Google Wallet.');
   const title=clean(body.title,80),message=clean(body.message,300);
