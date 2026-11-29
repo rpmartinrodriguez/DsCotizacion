@@ -1,6 +1,7 @@
 import { 
-    getFirestore, collection, onSnapshot, query, orderBy, getDocs, where, updateDoc, doc, Timestamp, deleteDoc, runTransaction 
+    getFirestore, collection, onSnapshot, query, orderBy, getDocs, getDocFromServer, where, updateDoc, doc, Timestamp, deleteDoc, runTransaction 
 } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-firestore.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js";
 import { createAuthorization } from "./core/authorization.js";
 import {
     formatCurrency as formatMoneda,
@@ -661,6 +662,7 @@ export function setupCajas(app) {
                     if (tData.metodoPago === 'CuentaCorriente') {
                         throw new Error('Los consumos de saldo no se pueden editar desde Cajas.');
                     }
+                    if(tData.loyaltyMemberId&&tData.loyaltyStatus!=='reversed'&&Number(tData.total)!==nuevoTotal)throw new Error('Primero anulá los sellos vinculados desde Fidelización antes de modificar el importe.');
                     const viejoMetodo = tData.metodoPago;
                     const viejoTotal = tData.total || 0;
 
@@ -796,6 +798,13 @@ export function setupCajas(app) {
             btnEliminarTicket.textContent = 'Borrando...';
 
             try {
+                const snapshot=await getDocFromServer(doc(db,'ventasMostrador',ticketId));
+                if(snapshot.exists()&&snapshot.data().loyaltyMemberId){
+                    const user=getAuth(app).currentUser;if(!user)throw Error('Iniciá sesión.');
+                    const response=await fetch('/.netlify/functions/fidelizacion',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({action:'pos-delete-linked',saleId:ticketId,cajaId,confirm:true})});
+                    const result=await response.json();if(!response.ok||!result.ok)throw Error(result.message||'No se pudo anular la venta vinculada.');
+                    alert('Venta anulada y fidelización revertida.'+(result.wallet==='pending'||result.apple==='pending'?' Wallet pendiente de sincronizar.':''));
+                }else{
                 await runTransaction(db, async (transaction) => {
                     const ticketRef = doc(db, 'ventasMostrador', ticketId);
                     const ticketDoc = await transaction.get(ticketRef);
@@ -806,6 +815,7 @@ export function setupCajas(app) {
                         throw new Error('Los consumos de saldo no se pueden eliminar desde Cajas.');
                     }
 
+                    if(tData.loyaltyMemberId&&tData.loyaltyStatus!=='reversed')throw new Error('Primero anulá la compra vinculada desde Fidelización antes de eliminar el ticket.');
                     let aRestarEfvo = 0; let aRestarMP = 0;
                     if (tData.metodoPago === 'Efectivo') aRestarEfvo = tData.total;
                     else if (tData.metodoPago === 'MercadoPago') aRestarMP = tData.total;
@@ -830,6 +840,7 @@ export function setupCajas(app) {
                 });
 
                 alert("Movimiento eliminado exitosamente.");
+                }
                 modalEditarTicket.classList.remove('visible');
                 
                 const ticketsContainer = document.getElementById(`tickets-${cajaId}`);
@@ -837,7 +848,7 @@ export function setupCajas(app) {
 
             } catch(e) {
                 console.error(e);
-                alert("Error al intentar borrar el movimiento.");
+                alert(e?.message||"Error al intentar borrar el movimiento.");
             }
 
             btnEliminarTicket.disabled = false;

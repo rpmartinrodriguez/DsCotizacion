@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {matchesAudience} from '../netlify/functions/lib/fidelizacion-marketing.mjs';
+const origin='https://test',all={mode:'all',segment:'all',search:'',exclude:[]},members=Array.from({length:500},(_,i)=>({id:String(i),origin,state:'registered',consent:true,registeredAt:1,stamps:i%6}));
+test('all members beyond page size',()=>{assert.equal(members.filter(m=>matchesAudience(m,origin,all,6,2)).length,500);});
+test('honor exclusions and authorization',()=>{assert.equal(members.filter(m=>matchesAudience(m,origin,{...all,exclude:['0','1']},6,2)).length,498);assert.equal(matchesAudience({...members[0],consent:false},origin,all,6,2),false);assert.equal(matchesAudience({...members[0],registeredAt:3},origin,all,6,2),false);assert.equal(matchesAudience({...members[0],origin:'other'},origin,all,6,2),false);});

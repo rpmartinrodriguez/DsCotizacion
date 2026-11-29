@@ -12,13 +12,15 @@ import { setupManualHistory } from "./pos/manual-history.js";
 import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
-import { savePOSCheckout, toCents } from "./pos/checkout.js?v=2";
+import { savePOSCheckout, toCents } from "./pos/checkout.js?v=4";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=8";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
     const db = getFirestore(app);
     const auth = getAuth(app);
     const authorization = createAuthorization(app);
+    const loyalty=setupPOSLoyalty(auth);
     
     const cajasCollection = collection(db, 'cajas');
     const ventasCollection = collection(db, 'ventasMostrador');
@@ -159,7 +161,7 @@ export function setupPOS(app) {
         try{
             const id=pendingCheckout.id,snap=await getDocFromServer(doc(ventasCollection,id));
             if(!pendingCheckout||pendingCheckout.id!==id)return;
-            if(snap.exists()){pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
+            if(snap.exists()){if(snap.data().loyaltyMemberId)await loyalty.credit(id);loyalty.reset();pendingCheckout=null;carritoActual=[];cuentaCorrienteClienteId=null;alert('El cobro ya estaba registrado. No se volverá a cobrar.');}
             else{pendingCheckout=null;alert('No se encontró ese cobro en el servidor. Podés revisar el carrito y reintentar.');}
             renderizarCarrito();actualizarMobileBarVisibility();
         }catch(e){alert('No pudimos verificar el cobro. Conservá el carrito y reintentá con conexión.');}
@@ -192,9 +194,9 @@ export function setupPOS(app) {
     };
     const parkCurrent=()=>{
         if(!safeToPark()||!carritoActual.length||parked.length>=20)return;
-        const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:Date.now(),items:carritoActual.map(x=>({...x})),clientId:cuentaCorrienteClienteId||null};
+        const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:Date.now(),items:carritoActual.map(x=>({...x})),clientId:cuentaCorrienteClienteId||null,loyaltyMemberId:loyalty.selected()};
         if(!saveParked([...parked,record]))return;
-        carritoActual=[];cuentaCorrienteClienteId=null;renderizarCarrito();actualizarMobileBarVisibility();setMobilePOSPanel('productos');
+        loyalty.reset();carritoActual=[];cuentaCorrienteClienteId=null;renderizarCarrito();actualizarMobileBarVisibility();setMobilePOSPanel('productos');
     };
     const renderParking=()=>{
         const list=parkingDialog.querySelector('[data-list]');list.replaceChildren();
@@ -217,10 +219,10 @@ export function setupPOS(app) {
                 }
                 if(changed&&!confirm('Cambió un precio o presentación. ¿Recuperar con los valores vigentes?'))return;
                 if(!saveParked(parked.filter(x=>x.id!==draft.id)))return;
-                carritoActual=items;cuentaCorrienteClienteId=draft.clientId||null;parkingDialog.close();renderizarCarrito();actualizarMobileBarVisibility();
+                carritoActual=items;cuentaCorrienteClienteId=draft.clientId||null;void loyalty.restore(draft.loyaltyMemberId);parkingDialog.close();renderizarCarrito();actualizarMobileBarVisibility();
             };
             const discard=document.createElement('button');discard.type='button';discard.className='btn-secondary';discard.textContent='Descartar borrador';discard.onclick=()=>{if(confirm('¿Eliminar esta venta en espera? No afecta ventas registradas.')&&saveParked(parked.filter(x=>x.id!==draft.id))){renderParking();renderSmartTools();}};
-            row.append(name,amount,restore,discard);list.append(row);
+            row.append(name,amount);if(draft.loyaltyMemberId){const memberHint=document.createElement('small');memberHint.textContent='Miembro de fidelización vinculado';row.append(memberHint);}row.append(restore,discard);list.append(row);
         }
     };
     parkBtn.onclick=parkCurrent;resumeBtn.onclick=()=>{if(safeToPark()){renderParking();parkingDialog.showModal();}};
@@ -370,6 +372,7 @@ export function setupPOS(app) {
         }
 
         currentUser = user;
+        void loyalty.checkPending();
         userName = localStorage.getItem('userName') || user.email.split('@')[0];
         userRol = localStorage.getItem('userRol') || 'empleado';
 
@@ -458,7 +461,7 @@ export function setupPOS(app) {
                     datosCargados = true;
                 }
             } else {
-                cajaActiva = null;
+                loyalty.reset();cajaActiva = null;
                 datosCargados = false;
                 dataUnsubs.forEach(unsubscribe=>unsubscribe());dataUnsubs=[];
                 renderSmartTools();
@@ -994,7 +997,7 @@ export function setupPOS(app) {
     let lastKeyTime = Date.now();
 
     document.addEventListener('keydown', (e) => {
-        if (document.querySelector('dialog[open],.modal-overlay.visible')||checkoutInProgress||pendingCheckout){scanBuffer='';return;}
+        if (e.target?.closest?.('#pos-loyal-box')||document.querySelector('dialog[open],.modal-overlay.visible')||checkoutInProgress||pendingCheckout){scanBuffer='';return;}
         if (pantallaPOS && pantallaPOS.style.display === 'none') return;
         if (e.key.length > 1 && e.key !== 'Enter') return;
 
@@ -1065,6 +1068,10 @@ export function setupPOS(app) {
             total += (Number(item.precio) || 0) * (Number(item.cantidad) || 0);
         });
 
+        loyalty.renderReward();
+        const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
+        if(reward)total=Math.round(total*100-reward.discountCents)/100;
+        const discount=document.getElementById('pos-loyal-discount');discount.hidden=!reward;discount.textContent=reward?'Premio aplicado: −'+formatMoneda(reward.discountCents/100):'';
         if (posTotalMonto) posTotalMonto.textContent = formatMoneda(total);
         if (posCobrarMonto) posCobrarMonto.textContent = formatMoneda(total);
         const chargeLabel = btnCobrar?.querySelector('span');
@@ -1157,6 +1164,7 @@ export function setupPOS(app) {
         if (btnCobrar) btnCobrar.disabled = false;
     };
 
+    loyalty.bindCart(()=>carritoActual,()=>productosDisponibles,()=>{if(!checkoutInProgress&&!pendingCheckout)renderizarCarrito();});
     if (carritoContainer) {
         carritoContainer.addEventListener('click', (e) => {
             if(checkoutInProgress||pendingCheckout){alert('Primero verificá el cobro pendiente.');return;}
@@ -1225,7 +1233,7 @@ export function setupPOS(app) {
             if (!carritoActual.length) return;
 
             if (window.confirm('¿Vaciar toda la venta actual?')) {
-                carritoActual = [];
+                loyalty.reset();carritoActual = [];
                 renderizarCarrito();
                 setMobilePOSPanel('productos');
             }
@@ -1294,7 +1302,10 @@ export function setupPOS(app) {
 
     if (btnCobrar) {
         btnCobrar.addEventListener('click', () => {
-            totalVentaActual = carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
+            void loyalty.checkPending();
+            const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
+            totalVentaActual = Math.round(carritoActual.reduce((acc, item) => acc + (item.precio * item.cantidad), 0)*100-(reward?.discountCents||0))/100;
+            const discount=document.getElementById('pos-loyal-modal-discount');discount.hidden=!reward;discount.textContent=reward?'Premio de fidelización: −'+formatMoneda(reward.discountCents/100):'';
             if (modalCobroTotal) modalCobroTotal.textContent = formatMoneda(totalVentaActual);
             actualizarBotonesDineroRapido();
             
@@ -1432,7 +1443,9 @@ export function setupPOS(app) {
     if (btnConfirmarVenta) {
         btnConfirmarVenta.addEventListener('click', async () => {
             if (checkoutInProgress || !metodoPagoSeleccionado || carritoActual.length === 0 || !cajaActiva) return;
-            checkoutInProgress=true;
+            const loyaltyMemberId=pendingCheckout?pendingCheckout.loyaltyMemberId:loyalty.selected();
+            const reward=pendingCheckout?pendingCheckout.reward:loyalty.quote();
+            checkoutInProgress=true;loyalty.freeze();loyalty.lock(true);
 
             let mpReal = 0; let efectivoReal = 0;
             if (metodoPagoSeleccionado === 'MercadoPago') { mpReal = totalVentaActual; } 
@@ -1460,6 +1473,8 @@ export function setupPOS(app) {
                     cash: efectivoReal,
                     mp: mpReal,
                     clientId: selectedCC?.id || null,
+                    loyaltyMemberId,
+                    reward,
                     items: carritoActual.map(item => ({
                         id: item.id,
                         cantidad: item.cantidad,
@@ -1473,11 +1488,13 @@ export function setupPOS(app) {
                 if (!pendingCheckout) {
                     pendingCheckout = {
                         fingerprint: checkoutFingerprint,
+                        loyaltyMemberId,
+                        reward,
                         id: doc(ventasCollection).id
                     };
                 }
 
-                const savedCheckout = await savePOSCheckout({
+                const savedCheckout = reward?await loyalty.redeem({saleId:pendingCheckout.id,cajaId:cajaActiva.id,memberId:loyaltyMemberId,productId:reward.productId,expectedDiscountCents:reward.discountCents,items:carritoActual.map(i=>({id:i.id,cantidad:i.cantidad,precio:i.precio,modoVenta:i.modoVenta||'unidad'})),method:metodoPagoSeleccionado,amountCash:Math.round(efectivoReal*100)/100,amountMP:Math.round(mpReal*100)/100,clientId:selectedCC?.id||null}):await savePOSCheckout({
                     db,
                     cajaId: cajaActiva.id,
                     items: carritoActual,
@@ -1488,10 +1505,13 @@ export function setupPOS(app) {
                     clientId: selectedCC?.id || null,
                     userId: currentUser.uid,
                     userName,
-                    operationId: pendingCheckout.id
+                    operationId: pendingCheckout.id,
+                    loyaltyMemberId
                 });
 
                 if (mpReal > 0 && savedCheckout?.ventaId) void notifyCommittedEvent(auth, 'mp-sale', savedCheckout.ventaId);
+                if(loyaltyMemberId&&!reward)await loyalty.credit(savedCheckout.ventaId);
+                loyalty.lock(false);loyalty.reset();
                 pendingCheckout = null;
                 checkoutInProgress=false;
                 carritoActual = [];
@@ -1506,6 +1526,7 @@ export function setupPOS(app) {
             } catch (error) {
                 console.error("Error al procesar la venta:", error);
                 alert(`No se pudo registrar la venta: ${error.message || 'revisá los datos y tu conexión'}. No se modificó la caja ni el saldo si la operación fue rechazada.`);
+                loyalty.lock(false);
                 checkoutInProgress=false;
                 btnConfirmarVenta.disabled = false; btnConfirmarVenta.textContent = 'Confirmar Venta';
                 renderSmartTools();

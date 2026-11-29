@@ -7046,3 +7046,78 @@ body.ds-pos .ds-cart-equivalent {
   .ds-home-review-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ds-home-review-footer { align-items:flex-start; flex-direction:column; }
 }
+
+/* Fidelización opcional antes del cobro */
+.ds-pos-loyal-box{background:#fff5f9;border:1px solid #e8c4d5;border-radius:12px;padding:10px 12px;margin:0 0 6px;color:#78324f;min-width:0;flex-shrink:0;overflow-wrap:anywhere}
+.ds-pos-loyal-box input[type=checkbox]{width:auto;min-width:16px;flex:0 0 auto;accent-color:#a53569}
+.ds-pos-loyal-note{display:block;font-size:.75rem;margin-top:3px;color:#78324f}
+.ds-pos-loyal-search{display:flex;gap:6px;align-items:center;margin:8px 0}
+.ds-pos-loyal-search input{min-width:0;flex:1;width:100%;padding:8px}
+.ds-pos-loyal-search button{flex:0 0 auto;padding:8px;font-size:.8rem}
+.ds-pos-loyal-register{display:grid;gap:7px;max-height:240px;overflow:auto}
+.ds-pos-loyal-register label{display:grid;gap:4px;font-size:.8rem}
+.ds-pos-loyal-register input:not([type=checkbox]){width:100%;min-width:0}
+.ds-pos-loyal-box [hidden]{display:none!important}
+
+/* Mostrador: fidelización integrada, compacta y alineada con Dulce Sall */
+body.ds-pos .ds-pos-loyal-box{background:var(--surface-color,#fff);border:1px solid #dcb4c8;border-radius:12px;padding:12px;margin:0 0 8px;color:#78324f;box-shadow:0 2px 8px #78324f0d}
+.ds-pos-loyal-heading{display:flex;align-items:center;gap:9px;min-width:0}
+.ds-pos-loyal-heading h3{margin:0;color:#78324f;font-size:.88rem;font-weight:750;line-height:1.2}
+.ds-pos-loyal-heading .ds-pos-loyal-note{font-size:.72rem;margin:3px 0 0;color:#77636e}
+.ds-pos-loyal-icon{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border-radius:10px;color:#a53569;background:#f8e8ef}
+.ds-pos-loyal-clear{margin-left:auto;background:transparent!important;color:#a53569!important;border:0!important;font-size:.74rem;padding:5px!important;cursor:pointer}
+.ds-pos-loyal-search{margin:10px 0 0}
+body.ds-pos .ds-pos-loyal-search input{height:38px;border:1px solid #cfb4c1;border-radius:8px;background:#fff;color:#33252e;font-size:.88rem;padding:7px 10px}
+body.ds-pos .ds-pos-loyal-search input:focus{outline:2px solid #d875a4;outline-offset:1px}
+body.ds-pos .ds-pos-loyal-search button{height:38px;border-radius:8px;background:#a53569;color:#fff;border:1px solid #a53569;font-size:.78rem;padding:7px 11px}
+.ds-pos-loyal-status{margin:8px 0 0;font-size:.78rem;font-weight:600;line-height:1.35;color:#78324f}
+.ds-pos-loyal-status:empty{display:none}
+.ds-pos-loyal-box[data-state=error] .ds-pos-loyal-status{color:#9b3052}
+.ds-pos-loyal-member-info{background:#f9eaf1;border:1px solid #e1b7cc;border-radius:9px;padding:9px;margin-top:9px;display:grid;gap:6px}
+.ds-pos-loyal-member-line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ds-pos-loyal-member-line>div{min-width:0}
+.ds-pos-loyal-member-line small{display:block;font-size:.62rem;letter-spacing:.04em;font-weight:800;color:#47714d}
+.ds-pos-loyal-member-line strong{display:block;font-size:.85rem;overflow-wrap:anywhere;color:#54243b}
+.ds-pos-loyal-member-line b{font-size:1.15rem;color:#a53569;white-space:nowrap}
+.ds-pos-loyal-member-info>small{font-size:.72rem;line-height:1.35;color:#78324f}
+.ds-pos-loyal-dots{display:flex;flex-wrap:wrap;gap:4px}
+.ds-pos-loyal-dots span{width:17px;height:17px;display:grid;place-items:center;border:1px solid #c995ad;background:#fff;border-radius:50%;font-size:.7rem;color:white;font-weight:700}
+.ds-pos-loyal-dots .filled{background:#a53569;border-color:#a53569}
+.ds-pos-loyal-register-button{width:100%;margin-top:7px;color:#a53569!important;border-color:#dcb4c8!important;background:#fff!important;font-size:.78rem!important}
+.ds-pos-loyal-register{margin-top:9px;padding:9px;background:#fff5f9;border:1px solid #e1b7cc;border-radius:9px;max-height:260px}
+.ds-pos-loyal-register .ds-pos-loyal-consent{display:flex;align-items:flex-start;gap:6px;font-size:.74rem;font-weight:400}
+.ds-pos-loyal-register .ds-pos-loyal-consent input{margin-top:2px}
+.ds-pos-loyal-qr{text-align:center;font-size:.76rem}
+.ds-pos-loyal-qr img{display:block;margin:5px auto;max-width:100%;border-radius:8px}
+@media(max-width:520px){body.ds-pos .ds-pos-loyal-box{padding:10px}.ds-pos-loyal-register{max-height:190px}.ds-pos-loyal-heading h3{font-size:.83rem}}
+
+/* DNI directo: ocupa todo el ancho disponible; el cobro sigue siendo opcional. */
+body.ds-pos #pantalla-pos .ds-pos-loyal-box{margin:8px 12px 4px;max-width:calc(100% - 24px);padding:10px}
+body.ds-pos #pantalla-pos .ds-pos-loyal-search{display:block;margin-top:8px}
+body.ds-pos #pantalla-pos #pos-loyal-dni{display:block;width:100%!important;min-width:0;max-width:100%;margin:0!important;box-sizing:border-box;flex:none;font-size:16px}
+body.ds-pos.ds-app.ds-topnav-layout .ds-pos-main{padding-top:calc(var(--ds-topnav-height,72px) + 5px)!important}
+body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px!important;padding:0;min-height:0}
+body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child h1{font-size:clamp(1.15rem,2vw,1.5rem)!important;line-height:1.1;margin:0!important}
+body.ds-pos .ds-pos-page-head .ds-mini-eyebrow{font-size:.63rem;line-height:1.1}
+body.ds-pos .ds-pos-page-head .ds-pos-operator-badge{margin:0 0 0 auto!important;padding:5px 9px!important;gap:6px;align-self:center;min-width:0;width:auto;font-size:.72rem!important}
+body.ds-pos #modal-cobro.modal-overlay,body.ds-pos #modal-cierre.modal-overlay{align-items:flex-start;justify-content:center;box-sizing:border-box;padding:clamp(8px,4dvh,32px) 12px 8px!important;z-index:1200}
+body.ds-pos #modal-cobro .modal-content,body.ds-pos #modal-cierre .modal-content{margin:0!important;max-height:calc(100dvh - clamp(8px,4dvh,32px) - 8px)!important;overflow-y:auto!important;overscroll-behavior:contain;padding:14px!important}
+body.ds-pos #modal-cobro .modal-content>p.text-light{margin:0 0 8px!important;text-align:left!important;font-size:.8rem!important}
+body.ds-pos #modal-cobro .payment-methods{margin-bottom:8px!important}
+body.ds-pos #modal-cobro .btn-payment{min-height:60px;padding:6px!important}
+body.ds-pos #modal-cobro #payment-details-container{padding:9px!important;margin-bottom:8px!important}
+body.ds-pos #modal-cobro #payment-details-container .form-group{margin-bottom:6px!important}
+body.ds-pos #modal-cobro .payment-input{min-height:40px}
+body.ds-pos #modal-cobro .modal-actions,body.ds-pos #modal-cierre .modal-actions{position:sticky;bottom:-14px;background:#fff;z-index:3;padding:8px 0 2px;margin-top:4px!important;border-top:1px solid #eadbe4}
+body.ds-pos #modal-cierre .modal-actions button{min-height:42px}
+@media(max-width:560px){body.ds-pos .ds-pos-main > .ds-pos-page-head:first-child{flex-wrap:nowrap;gap:5px}body.ds-pos .ds-pos-page-head .ds-pos-operator-badge{max-width:60%;font-size:.68rem!important}body.ds-pos #modal-cobro .quick-money-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}body.ds-pos #modal-cobro .btn-quick-money{font-size:.65rem!important}}
+
+.ds-pos-loyal-reward{background:white;border:1px solid #ce91af;border-radius:8px;padding:8px;display:grid;gap:5px;margin-top:4px}
+.ds-pos-loyal-reward>strong{color:#a53569;font-size:.85rem}
+.ds-pos-loyal-reward>small,.ds-pos-loyal-reward>label,.ds-pos-loyal-reward>p{color:#78324f;font-size:.73rem;line-height:1.3;margin:0}
+body.ds-pos .ds-pos-loyal-reward select{width:100%;min-width:0;max-width:100%;color:#54243b;background:#fff;border:1px solid #cfb4c1;padding:7px;border-radius:7px;font-size:16px}
+.ds-pos-loyal-discount{display:block;color:#47714d;font-size:.77rem;font-weight:700;padding:4px 0}
+.ds-pos-loyal-discount[hidden]{display:none!important}
+@media(min-width:992px){body.ds-pos #pantalla-pos .ds-pos-loyal-box{max-height: min(48dvh,340px);overflow-y:auto;overscroll-behavior:contain}}
+
+.ds-pos-loyal-coupons{display:grid;gap:6px;margin:5px 0}.ds-pos-loyal-coupons[hidden]{display:none!important}.ds-pos-loyal-coupons>div{display:grid;gap:4px;background:white;border:1px dashed #ce91af;border-radius:8px;padding:8px;color:#78324f;font-size:.78rem}.ds-pos-loyal-coupons small{font-size:.7rem;line-height:1.4}.ds-pos-loyal-coupons button{padding:7px;border-radius:7px;background:#a53569;color:#fff;border:0;font-size:.75rem}

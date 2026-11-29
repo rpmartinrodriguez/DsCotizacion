@@ -114,7 +114,7 @@ export function createRestServices(service){
         segment(name);
         return {
             doc:id=>refFor(name,id),
-            where:(field,op,value)=>collection(name,{...opts,filter:{fieldFilter:{field:{fieldPath:field},op:({'==':'EQUAL','>=':'GREATER_THAN_OR_EQUAL'})[op],value:encode(value)}}}),
+            where:(field,op,value)=>{const filter={fieldFilter:{field:{fieldPath:field},op:({'==':'EQUAL','>=':'GREATER_THAN_OR_EQUAL','<=':'LESS_THAN_OR_EQUAL'})[op],value:encode(value)}};return collection(name,{...opts,filter:opts.filter?{compositeFilter:{op:'AND',filters:[opts.filter,filter]}}:filter});},
             orderBy:(field,direction='asc')=>collection(name,{...opts,order:[{field:{fieldPath:field},direction:direction==='desc'?'DESCENDING':'ASCENDING'}]}),
             limit:n=>collection(name,{...opts,limit:n}),
             startAfter:id=>collection(name,{...opts,startAt:{values:[{referenceValue:refFor(name,id).name}],before:false}}),
@@ -133,7 +133,7 @@ export function createRestServices(service){
                 tx=(await request(base+':beginTransaction','POST',{options:{readWrite:{}}})).transaction;
                 if(!tx)throw error('TRANSACTION_MISSING','No se pudo iniciar la transacción.');
                 const writes=[];
-                const result=await fn({get:ref=>ref.get(tx),set:(ref,data,opts)=>{writes.push(writeFor(ref,data,Boolean(opts?.merge)));}});
+                const result=await fn({get:ref=>ref.get(tx),set:(ref,data,opts)=>{writes.push(writeFor(ref,data,Boolean(opts?.merge)));},update:(ref,data)=>{writes.push(writeFor(ref,data,true,true));},delete:ref=>{writes.push({delete:ref.name});}});
                 if(writes.length)await commit(writes,tx);
                 else await request(base+':rollback','POST',{transaction:tx});
                 return result;
