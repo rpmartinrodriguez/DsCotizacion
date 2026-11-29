@@ -7,11 +7,12 @@ function chunk(type,data){
  tail.writeUInt32BE((c^0xffffffff)>>>0);return Buffer.concat([head,name,data,tail]);
 }
 export function validStampCounts(goal,filled){return Number.isInteger(goal)&&goal>=1&&goal<=100&&Number.isInteger(filled)&&filled>=0&&filled<=goal;}
-export function stampImage(goal,filled){
+export function stampImage(goal,filled,layout='google'){
+ const apple=layout==='apple',W=apple?1125:1032,H=apple?432:812;
  if(!validStampCounts(goal,filled))throw new RangeError('Invalid stamp counts');
  const stride=W*4+1,raw=Buffer.alloc(stride*H);
- const cols=goal<=6?Math.ceil(goal/2):goal<=12?4:goal<=20?5:Math.ceil(Math.sqrt(goal*W/H));
- const rows=Math.ceil(goal/cols),step=Math.min((W-128)/cols,(H-128)/rows),radius=step*.37;
+ const cols=apple?Math.min(goal,Math.max(6,Math.ceil(Math.sqrt(goal*W/H)))):goal<=6?Math.ceil(goal/2):goal<=12?4:goal<=20?5:Math.ceil(Math.sqrt(goal*W/H));
+ const rows=Math.ceil(goal/cols),step=Math.min((W-(apple?72:128))/cols,(H-(apple?48:128))/rows),radius=step*.37;
  const ink=[165,53,105],pale=[255,245,249],border=[201,149,173],white=[255,255,255];
  const point=(x,y,color,alpha)=>{const i=y*stride+1+x*4;raw[i]=color[0];raw[i+1]=color[1];raw[i+2]=color[2];raw[i+3]=Math.round(255*alpha);};
  const coverage=d=>Math.max(0,Math.min(1,.5-d));

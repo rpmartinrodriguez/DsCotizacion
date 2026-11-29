@@ -1,3 +1,4 @@
+import {appleStatus,appleConfig,syncApple} from './lib/fidelizacion-apple.mjs';
 import {randomBytes} from 'node:crypto';
 import QRCode from 'qrcode';
 import {admin,authorize,hash,productionOrigin} from './lib/push-admin.mjs';
@@ -14,7 +15,7 @@ const dniOf=v=>typeof v==='string'?v.trim().replace(/[.\s]/g,''):'';
 const validDni=v=>/^\d{7,8}$/.test(v);
 const stamps=m=>Number.isSafeInteger(m?.stamps)&&m.stamps>=0?m.stamps:0;
 const count=m=>Number.isSafeInteger(m?.purchaseCount)&&m.purchaseCount>=0?m.purchaseCount:0;
-const view=(id,m)=>({id,card:m.card,name:m.name||'',phone:m.phone||'',email:m.email||'',dni:m.dni||'',birthdate:m.birthdate||'',birthdayReminder:m.birthdayReminder===true,state:m.state,consent:m.consent===true,registeredAt:m.registeredAt||0,googleSaved:m.googleSaved===true,googleIssued:m.googleIssued===true,lastPushStatus:m.lastPushStatus||'',stamps:stamps(m),purchaseCount:count(m)});
+const view=(id,m)=>({id,card:m.card,name:m.name||'',phone:m.phone||'',email:m.email||'',dni:m.dni||'',birthdate:m.birthdate||'',birthdayReminder:m.birthdayReminder===true,state:m.state,consent:m.consent===true,registeredAt:m.registeredAt||0,googleSaved:m.googleSaved===true,googleIssued:m.googleIssued===true,appleIssued:m.appleIssued===true,lastPushStatus:m.lastPushStatus||'',stamps:stamps(m),purchaseCount:count(m)});
 const notice=m=>m?.consent===true&&m.latestWalletNotice?.title?{title:m.latestWalletNotice.title,message:m.latestWalletNotice.message,at:m.latestWalletNotice.at}:null;
 const retired=m=>m?.state==='retired';
 async function revokeGoogle(card,prod){
@@ -72,7 +73,7 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),stamps:stamps(m),purchaseCount:count(m),qr:await QRCode.toDataURL(card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
@@ -80,7 +81,7 @@ export default async function(request,context){
    if(action==='invite-status'){
     if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,stamps:stamps(m),purchaseCount:count(m),qr:registered?await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}):null,consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
@@ -91,12 +92,12 @@ export default async function(request,context){
      await claimDni(tx,index,origin,dni,ref.id);
      tx.set(ref,{state:'registered',name,phone,dni,birthdate,stamps:0,purchaseCount:0,birthdayKey:birthdate.slice(5),birthdayReminder:true,consent:body.consent===true,consentAt:Date.now(),policyVersion,registeredAt:Date.now()},{merge:true});
     });
-    return json(200,{ok:true,state:'registered',card:m.card,name,latestNotice:null,stamps:0,purchaseCount:0,qr:await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:body.consent===true,googleReady:ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card:m.card,name,latestNotice:null,stamps:0,purchaseCount:0,qr:await QRCode.toDataURL(m.card,{width:280,margin:4,errorCorrectionLevel:'M'}),consent:body.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(m.state!=='registered')fail(409,'Completá primero tu registro.');
    if(action==='opt-out'){
     await db.runTransaction(async tx=>{const current=(await tx.get(ref)).data();if(current?.state!=='registered'||current.origin!==origin)fail(410,'Tarjeta dada de baja.');tx.set(ref,{consent:false,consentAt:Date.now(),latestWalletNotice:null},{merge:true});});
-    await syncGoogle(ref,prod,program);return json(200,{ok:true});
+    await syncGoogle(ref,prod,program);await syncApple(db,origin,ref.id);return json(200,{ok:true});
    }
    if(action==='google-link'){
     const wallet=await googleWallet(prod),url=await wallet.issue(m,origin,program);
@@ -122,16 +123,36 @@ export default async function(request,context){
    });
    const revocation=record.revocation==='revoked'?'revoked':await revokeGoogle(record.card,prod);
    await ref.set({revocation},{merge:true});
-   return json(200,{ok:true,revocation});
+   const apple=await syncApple(db,origin,body.id);
+   return json(200,{ok:true,revocation,apple});
   }
   if(action==='retired-list'){
    const snap=await members.where('state','==','retired').limit(100).get();
    return json(200,{ok:true,rows:snap.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin&&m.revocation!=='revoked').map(({id,card,mode,retiredAt})=>({id,card,mode,retiredAt})),limited:snap.size===100});
   }
+  if(action==='apple-check'){
+   const result=appleStatus(origin);if(result.ready)appleConfig(origin);return json(200,{ok:true,...result});
+  }
+  if(action==='apple-locations'){
+   const raw=(await settingsRef.get()).data()||{};
+   if(body.locations===undefined)return json(200,{ok:true,locations:raw.appleLocations||[]});
+   if(prod||body.confirm!==true||!Array.isArray(body.locations)||body.locations.length>10||body.locations.some(p=>!p||!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||Math.abs(p.latitude)>90||Math.abs(p.longitude)>180))fail(400,'Revisá las coordenadas de Apple.');
+   await settingsRef.set({appleLocations:body.locations.map(({latitude,longitude})=>({latitude,longitude}))},{merge:true});
+   return json(200,{ok:true,locations:body.locations});
+  }
+  if(action==='apple-benefit'){
+   if(prod||!validId(body.id)||body.confirm!==true)fail(403,'Disponible sólo en pruebas con confirmación.');
+   if(!appleStatus(origin).ready)fail(503,'Apple Wallet pendiente de habilitación.');
+   const title=clean(body.title,80),message=clean(body.message,300),expiresAt=body.expiresAt,kind=body.kind;
+   if(!title||!message||!['promotion','birthday'].includes(kind)||!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now()||expiresAt>Date.now()+366*86400000)fail(400,'Ingresá un beneficio real y un vencimiento futuro.');
+   const ref=members.doc(body.id);
+   await db.runTransaction(async tx=>{const m=(await tx.get(ref)).data(),p=programSettings((await tx.get(settingsRef)).data());if(!m||m.origin!==origin||m.state!=='registered'||m.consent!==true||!m.appleIssued||!p.promotions)fail(403,'Cliente no habilitado para beneficios Apple.');tx.set(ref,{appleBenefit:{title,message,expiresAt,kind,at:Date.now()}},{merge:true});});
+   return json(200,{ok:true,apple:await syncApple(db,origin,body.id)});
+  }
   if(action==='program-save'){
    const p=body.program;if(!p||!validProgram(p))fail(400,'Revisá los valores del programa.');
    const config=programSettings(p);
-   await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid});
+   await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid},{merge:true});
    return json(200,{ok:true,program:config});
   }
   if(action==='locations-get'||action==='locations-save'){
@@ -180,7 +201,7 @@ export default async function(request,context){
     const data=await movements.where('memberKey','==',hash(origin+'|'+body.id)).limit(500).get();
     return json(200,{ok:true,items:data.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.origin===origin&&v.memberId===body.id).sort((a,b)=>b.at-a.at).map(({id,reference,amount,at,reversed,reversedAt,stampsAwarded})=>({id,reference,amount,at,reversed:reversed===true,reversedAt:reversedAt||0,stampsAwarded:movementStamps({stampsAwarded})})),limited:data.size===500});
    }
-   if(action==='sync-wallet')return json(200,{ok:true,wallet:await syncGoogle(ref,prod,program)});
+   if(action==='sync-wallet')return json(200,{ok:true,wallet:await syncGoogle(ref,prod,program),apple:await syncApple(db,origin,body.id)});
    if(action==='edit-member'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
     if(!validContact(name,phone,birthdate)||(dni&&!validDni(dni)))fail(400,'Revisá nombre, celular, nacimiento y documento.');
@@ -217,7 +238,7 @@ export default async function(request,context){
    }
    const member=view(body.id,(await ref.get()).data());
    const wallet=await syncGoogle(ref,prod,program);
-   return json(200,{ok:true,member,wallet});
+   return json(200,{ok:true,member,wallet,apple:await syncApple(db,origin,body.id)});
   }
   if(action==='birthdays')return json(200,{ok:true,people:await birthdays(svc,origin,prod)});
   if(action==='birthday-test'){
@@ -228,7 +249,7 @@ export default async function(request,context){
    const query=members.orderBy('__name__').limit(101);
    const snap=await (validId(body.after)?query.startAfter(body.after):query).get();
    const rows=snap.docs.slice(0,100).map(d=>({id:d.id,...d.data()})).filter(m=>m.origin===origin&&!retired(m)).map(m=>view(m.id,m));
-   return json(200,{ok:true,rows,next:snap.size>100?snap.docs[99].id:null,googleReady:ready,production:prod,program});
+   return json(200,{ok:true,rows,next:snap.size>100?snap.docs[99].id:null,googleReady:ready,appleReady:appleStatus(origin).ready,production:prod,program});
   }
   if(action==='invite'){
    const token=randomBytes(32).toString('hex'),card='DS-'+randomBytes(12).toString('hex').toUpperCase();

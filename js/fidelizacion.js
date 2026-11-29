@@ -2,6 +2,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
+let appleReady=false;
 let rows=[],next=null,invite='',selected=null,ready=false,detail=null,stream=null,scanning=false;
 let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
@@ -27,7 +28,7 @@ function render(){
  if(!$('members').children.length)$('members').append(node('p','No hay registros para mostrar.'));
 }
 async function loadBirthdays(){const d=await api('birthdays');$('birthdays').replaceChildren();if(!d.people.length)$('birthdays').append(node('p','No hay cumpleaños registrados para hoy.'));for(const p of d.people)$('birthdays').append(node('p',p.name+' · '+p.birthdate.split('-').reverse().join('/')));}
-async function load(append=false){const d=await api('list',append?{after:next}:{});program=d.program||program;rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;$('wallet-style').hidden=d.production;$('wallet-style').disabled=!ready;status('');if(!append){fillProgram();if(!qrLoaded)await loadQR().catch(e=>{$('qr-note').textContent=e.message;});await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}renderKpis();renderTargets();}
+async function load(append=false){const d=await api('list',append?{after:next}:{});program=d.program||program;rows=append?[...rows,...d.rows]:d.rows;next=d.next;ready=d.googleReady;appleReady=d.appleReady===true;$('config').textContent=(d.production?'Producción':'Rama de prueba: datos separados')+' · Google Wallet: '+(ready?'credenciales de clase declaradas; validar conexión':'pendiente de configurar')+' · Apple Wallet: '+(appleReady?'credenciales declaradas':'pendiente de habilitación');$('next').hidden=!next;render();$('admin').hidden=false;$('birthday-test').hidden=d.production;$('wallet-create').hidden=d.production;$('wallet-create').disabled=!ready;$('wallet-check').disabled=!ready;$('wallet-style').hidden=d.production;$('wallet-style').disabled=!ready;status('');if(!append){fillProgram();if(!qrLoaded)await loadQR().catch(e=>{$('qr-note').textContent=e.message;});await loadBirthdays().catch(e=>{$('birthdays').textContent=e.message;});}renderKpis();renderTargets();}
 onAuthStateChanged(auth,user=>{if(user)load().catch(e=>status(e.message));else{$('admin').hidden=true;status('Iniciá sesión para continuar.');}});
 $('birthday-test').onclick=()=>run($('birthday-test'),async()=>{const d=await api('birthday-test');status(d.count===0?'No hay cumpleaños de hoy para notificar.':d.duplicate?'El aviso de hoy ya fue registrado.':'Aviso de hoy registrado; '+(d.delivered||0)+' dispositivos aceptados por FCM.');});
 $('search').oninput=render;
@@ -42,7 +43,7 @@ $('form').onsubmit=e=>{e.preventDefault();if(!selected)return;const b=e.submitte
 const detailStatus=t=>{$('detail-status').textContent=t;};
 const money=v=>Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 function setDetail(m){
- detail=m;$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras · '+m.card;
+ detail=m;$('apple-benefit-fold').hidden=!(appleReady&&m.appleIssued&&m.consent);$('detail-name').textContent=m.name;$('detail-summary').textContent=(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras · '+m.card;
  $('edit-name').value=m.name;$('edit-phone').value=m.phone;$('edit-dni').value=m.dni||'';$('edit-birthdate').value=m.birthdate||'';
  $('edit-birthday').checked=m.birthdayReminder;$('edit-consent').checked=m.consent;$('edit-consent').disabled=!m.consent;
  $('detail').hidden=false;rows=rows.map(r=>r.id===m.id?m:r);render();renderKpis();
@@ -68,7 +69,7 @@ $('close-detail').onclick=()=>{$('detail').hidden=true;detail=null;};
 $('purchase-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('purchase-form').querySelector('button'),async()=>{const d=await api('purchase',{id,reference:$('reference').value,amount:Number($('amount').value)});if(detail?.id!==id)return;setDetail(d.member);$('purchase-form').reset();await historyList();detailStatus(walletMessage(d.wallet,'Compra registrada. Sellos actualizados.'));updateEarned();});};
 $('edit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('edit-form').querySelector('button'),async()=>{const d=await api('edit-member',{id,name:$('edit-name').value,phone:$('edit-phone').value,dni:$('edit-dni').value,birthdate:$('edit-birthdate').value,birthdayReminder:$('edit-birthday').checked,consent:$('edit-consent').checked});if(detail?.id!==id)return;setDetail(d.member);await loadBirthdays();detailStatus(walletMessage(d.wallet,'Datos guardados.'));});};
 $('history-reload').onclick=()=>run($('history-reload'),historyList);
-$('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus(d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'No se pudo sincronizar; revisá configuración.':'Tarjeta Google Wallet aún no emitida.');});
+$('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus((d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'Google Wallet pendiente.':'Google Wallet no emitida.')+' '+appleMessage(d.apple));});
 $('download').onclick=()=>{if(!invite)return;const a=document.createElement('a');a.href=$('qr').src;a.download='dulce-sall-qr-registro.png';a.click();};
 function stopCamera(){scanning=false;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('video').hidden=true;$('camera').textContent='Escanear cámara';}
 $('camera').onclick=async()=>{
@@ -184,3 +185,11 @@ async function retire(mode,button){
 }
 $('reset-member').onclick=()=>retire('reset',$('reset-member'));
 $('delete-member').onclick=()=>retire('delete',$('delete-member'));
+
+function appleMessage(a){return a==='accepted'?'Apple aceptó la actualización (entrega no confirmada).':a==='pending'?'Apple Wallet pendiente de sincronizar.':a==='no-devices'?'Apple Wallet sin dispositivos registrados.':a==='not-issued'?'Apple Wallet aún no emitida.':'Apple Wallet pendiente de habilitación.';}
+$('apple-check').onclick=()=>run($('apple-check'),async()=>{try{const d=await api('apple-check');$('apple-status').textContent=d.ready?'Credenciales declaradas y certificado válido. Falta prueba de firma e iPhone.':(d.enabled?'Faltan credenciales: ':'Emisión desactivada. Faltan: ')+(d.missing.join(', ')||'ninguna');}catch(e){$('apple-status').textContent=e.message;}});
+function showAppleLocations(d){$('apple-locations').value=d.locations.map(p=>p.latitude+', '+p.longitude).join('\n');$('apple-location-status').textContent=d.locations.length+' ubicación(es) guardadas. Sincronizá los pases existentes.';}
+$('apple-location-load').onclick=()=>run($('apple-location-load'),async()=>showAppleLocations(await api('apple-locations')));
+$('apple-location-local').onclick=()=>{$('apple-locations').value='-33.01032428506713, -58.51843922126401';};
+$('apple-location-save').onclick=()=>run($('apple-location-save'),async()=>{const raw=$('apple-locations').value.trim();const locations=raw?raw.split(/\n+/).map(line=>{const parts=line.split(',').map(x=>x.trim());if(parts.length!==2||parts.some(x=>!/^[-+]?\d+(?:\.\d+)?$/.test(x)))throw Error('Ingresá latitud, longitud.');return {latitude:Number(parts[0]),longitude:Number(parts[1])};}):[];if(!confirm('¿Guardar ubicaciones de Apple Wallet en pruebas?'))return;showAppleLocations(await api('apple-locations',{locations,confirm:true}));});
+$('apple-benefit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id,expiry=$('apple-expiry').value;if(!expiry||!confirm('¿Actualizar este beneficio real en la tarjeta de este cliente?'))return;run(e.submitter||$('apple-benefit-form').querySelector('button'),async()=>{const d=await api('apple-benefit',{id,kind:$('apple-kind').value,title:$('apple-title').value,message:$('apple-message').value,expiresAt:new Date(expiry+'-03:00').getTime(),confirm:true});detailStatus(appleMessage(d.apple));});};
