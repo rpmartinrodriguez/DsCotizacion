@@ -1,0 +1,86 @@
+import {clubBenefitType,clubBenefitLabel} from '../shared/club-core.mjs?v=2';
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+const money=n=>Number(n/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
+const date=n=>new Date(n).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+const freq={day:'día',week:'semana',month:'mes'};
+export function setupClub(api,root){
+ const $=id=>root.querySelector('[data-club="'+id+'"]');
+ let plans=[],rows=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
+ const status=t=>{$('status').textContent=t;};
+ const run=async(btn,fn)=>{if(btn.disabled)return;btn.disabled=true;try{await fn();}catch(e){status(e.message);}finally{btn.disabled=false;}};
+ function option(value,label){const o=el('option',label);o.value=value;return o;}
+ function renderPlans(){
+  const out=$('plans');out.replaceChildren();
+  for(const p of plans){
+   const c=el('article',undefined,'club-plan');c.append(el('small',p.active?'HABILITADO':'BORRADOR / PAUSADO'),el('h3',p.name),el('strong',money(p.priceCents)+' / 30 días','club-price'));
+   for(const b of p.benefits)c.append(el('p',clubBenefitLabel(b)));
+   if(!p.benefits.length)c.append(el('p','Falta definir los beneficios.'));
+   const button=el('button','Editar plan');button.type='button';button.onclick=()=>run(button,()=>editPlan(p));c.append(button);out.append(c);
+  }
+  const select=$('member-plan');select.replaceChildren(option('','Elegí un plan activo'));
+  for(const p of plans.filter(p=>p.active))select.append(option(p.id,p.name+' · '+money(p.priceCents)));
+ }
+ function renderMembers(){
+  const q=$('search').value.trim().toLowerCase(),mode=$('filter').value,out=$('members');out.replaceChildren();
+  const matched=rows.filter(m=>[m.name,m.dni].join(' ').toLowerCase().includes(q)&&(mode==='all'||(mode==='active'?m.club?.status==='active':m.club?.status!=='active')));
+  for(const m of matched){
+   const c=el('article',undefined,'club-member'),title=el('div');
+   title.append(el('strong',m.name||'Cliente'),el('small','DNI '+(m.dni||'—')),el('span',m.club?.status==='active'?m.club.name+' · Activo hasta '+date(m.club.endAt):m.club?'Membresía no vigente':'Sin membresía'));
+   const button=el('button','Gestionar');button.type='button';button.onclick=()=>selectMember(m);c.append(title,button);out.append(c);
+  }
+  if(!matched.length)out.append(el('p','No hay clientes en este filtro.'));
+  $('member-count').textContent=rows.filter(m=>m.club?.status==='active').length+' socios activos'+(next?' (páginas cargadas; hay más clientes)':'');
+  $('more').hidden=!next;
+ }
+ function renderStats(d){
+  const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros del mes',money(d.stats.incomeCents)],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
+  $('month').textContent='Mes '+d.month+' · Sólo movimientos del Club. No incluye costos fijos ni impuestos.';
+ }
+ async function load(append=false){
+  if(loading)return;loading=true;
+  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMembers();}finally{loading=false;}
+ }
+ function benefitRow(b={}){
+  const row=el('div',undefined,'club-template-item');row.dataset.id=b.id||crypto.randomUUID();
+  const label=el('input');label.type='text';label.placeholder='Ej. Un café diario';label.maxLength=300;label.value=b.label?clubBenefitLabel(b):'';label.setAttribute('aria-label','Texto del ítem de la plantilla');label.dataset.field='label';
+  const remove=el('button','Quitar');remove.type='button';remove.onclick=()=>{row.remove();drawPlanPreview();};
+  label.oninput=drawPlanPreview;row.append(label,remove);$('benefits').append(row);drawPlanPreview();
+ }
+ function readItems(){
+  return [...$('benefits').children].map(r=>({id:r.dataset.id,type:'condition',label:r.querySelector('[data-field="label"]').value.trim()})).filter(b=>b.label);
+ }
+ function drawPlanPreview(){
+  const out=$('plan-preview');out.replaceChildren(el('small','VISTA PREVIA DE LA PLANTILLA'),el('h3',$('plan-name').value.trim()||'Nombre del plan'),el('strong',money(Math.round((Number($('plan-price').value)||0)*100))+' / 30 días','club-price'));
+  for(const b of readItems())out.append(el('p',b.label));
+  if(!readItems().length)out.append(el('p','Agregá los ítems que quieras mostrar.'));
+ }
+ async function editPlan(p){
+  editing=p?.id||crypto.randomUUID();$('plan-editor').hidden=false;$('plan-name').value=p?.name||'';$('plan-price').value=p?p.priceCents/100:'';$('plan-active').checked=p?.active===true;$('benefits').replaceChildren();for(const b of p?.benefits||[])benefitRow(b);if(!p?.benefits?.length)benefitRow();drawPlanPreview();$('plan-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
+ }
+ $('plan-name').oninput=drawPlanPreview;$('plan-price').oninput=drawPlanPreview;
+ function selectMember(m){
+  selected=m;paymentAttempt=null;$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
+ }
+ async function updateSelected(result){const m={...selected,club:result.club};await load();selectMember(rows.find(x=>x.id===m.id)||m);}
+ $('reload').onclick=()=>run($('reload'),()=>load());
+ $('more').onclick=()=>run($('more'),()=>load(true));
+ $('search').oninput=renderMembers;$('filter').onchange=renderMembers;
+ $('new-plan').onclick=()=>run($('new-plan'),()=>editPlan(null));
+ $('add-benefit').onclick=()=>{if($('benefits').children.length<20)benefitRow();};
+ $('close-plan').onclick=()=>{$('plan-editor').hidden=true;};
+ $('plan-editor').onsubmit=e=>{e.preventDefault();run($('save-plan'),async()=>{
+  const benefits=readItems();
+  await api('club-save-plan',{plan:{id:editing,name:$('plan-name').value,priceCents:Math.round(Number($('plan-price').value)*100),active:$('plan-active').checked,benefits}});$('plan-editor').hidden=true;await load();status('Plantilla guardada. Los ítems son informativos; las membresías vigentes conservan sus beneficios pactados.');
+ });};
+ $('member-plan').onchange=()=>{const p=plans.find(p=>p.id===$('member-plan').value);$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';};
+ $('member-activate').onclick=()=>run($('member-activate'),async()=>{
+  const p=plans.find(p=>p.id===$('member-plan').value&&p.active),method=$('payment-method').value;if(!selected||!p)throw Error('Seleccioná un plan habilitado.');
+  const signature=JSON.stringify([selected.id,p.id,p.priceCents,method]);if(paymentAttempt?.signature!==signature)paymentAttempt={signature,id:crypto.randomUUID()};
+  if(!confirm('¿Confirmar que recibiste '+money(p.priceCents)+' por '+p.name+'? Registra el cobro del Club; no lo ingresa en Caja automáticamente.'))return;
+  const d=await api('club-activate',{id:selected.id,planId:p.id,expectedCents:p.priceCents,method,requestId:paymentAttempt.id,confirm:true});paymentAttempt=null;await updateSelected(d);status('Membresía guardada. No se duplicó ningún cobro de Caja.');
+ });
+ $('member-cancel').onclick=()=>run($('member-cancel'),async()=>{if(!selected||!confirm('¿Cancelar el acceso a beneficios desde ahora? No reintegra el importe pagado.'))return;await updateSelected(await api('club-cancel',{id:selected.id,confirm:true}));status('Membresía cancelada.');});
+ $('close-member').onclick=()=>{$('member-editor').hidden=true;selected=null;paymentAttempt=null;};
+ $('member-history').onclick=()=>run($('member-history'),async()=>{if(!selected)return;const out=$('ledger');out.replaceChildren();const d=await api('club-history',{id:selected.id});for(const v of d.items)out.append(el('p',new Date(v.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+(v.type==='payment'?'Cobro '+money(v.amountCents)+' · '+v.method:v.label+' · Costo '+money(v.costCents))));if(!d.items.length)out.append(el('p','Sin movimientos.'));if(d.limited)out.append(el('small','Consulta limitada a 100 registros.'));});
+ return {load:()=>load().catch(e=>status(e.message))};
+}

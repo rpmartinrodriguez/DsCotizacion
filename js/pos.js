@@ -13,7 +13,7 @@ import { setupPOSInventory } from "./pos/inventory.js?v=6";
 import { createPriceListPdf, createBarcodeCatalogPdf, loadPriceListPdfLibrary } from "./pos/price-list-pdf.js?v=2";
 import { setupCurrentAccount } from "./pos/current-account.js?v=4";
 import { savePOSCheckout, toCents } from "./pos/checkout.js?v=4";
-import {setupPOSLoyalty} from "./pos/loyalty.js?v=8";
+import {setupPOSLoyalty} from "./pos/loyalty.js?v=10";
 import { notifyCommittedEvent } from "./core/push-client.js?v=2";
 
 export function setupPOS(app) {
@@ -1164,6 +1164,7 @@ export function setupPOS(app) {
         if (btnCobrar) btnCobrar.disabled = false;
     };
 
+    loyalty.bindClubCaja(()=>cajaActiva?.id||null);
     loyalty.bindCart(()=>carritoActual,()=>productosDisponibles,()=>{if(!checkoutInProgress&&!pendingCheckout)renderizarCarrito();});
     if (carritoContainer) {
         carritoContainer.addEventListener('click', (e) => {

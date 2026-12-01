@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const key='ds-nav-preview-v1',pendingKey='ds-nav-pending-v1';
-const pages=new Set(['index.html','pos.html','productos.html','recetas.html','stock.html','presupuesto.html','cotizacion-actual.html','precios.html','cajas.html','finanzas.html','historial.html','compras.html','compras-lista.html','clientes.html','agenda.html','modelos.html','usuarios.html']);
+const pages=new Set(['index.html','pos.html','productos.html','recetas.html','stock.html','presupuesto.html','cotizacion-actual.html','precios.html','cajas.html','finanzas.html','historial.html','compras.html','compras-lista.html','clientes.html','fidelizacion.html','agenda.html','modelos.html','usuarios.html']);
 const categoryIcons={'Operación':'pos','Productos':'recipes','Insumos y compras':'stock','Clientes y pedidos':'clients','Administración':'finance','Herramientas':'models'};
 const MENU_ICON = {
     menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>',

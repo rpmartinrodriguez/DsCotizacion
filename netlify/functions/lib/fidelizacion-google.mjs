@@ -1,3 +1,4 @@
+import {clubView,clubBenefitLabel} from '../../../shared/club-core.mjs';
 import {defaults,progress} from './fidelizacion-program.mjs';
 import {createSign} from 'node:crypto';
 import {readServiceAccount} from './push-admin.mjs';
@@ -54,6 +55,7 @@ export async function googleWallet(production){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
    modules.unshift({id:'ds_latest_notice',header:'🔔 ÚLTIMO AVISO · '+date,body:(latest.title+' — '+latest.message).slice(0,500)});
   }
+  const club=clubView(member);if(club){modules.push({id:'ds_club',header:'CLUB DULCE SALL',body:club.name+' · '+(club.status==='active'?'Vigente hasta '+new Date(club.endAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Membresía no vigente')});if(club.status==='active'&&club.benefits.length)modules.push({id:'ds_club_benefits',header:'Beneficios del Club',body:club.benefits.map(clubBenefitLabel).join('\n').slice(0,500)});}
   const coupons=(Array.isArray(member.coupons)?member.coupons:[]).filter(c=>!c.usedAt&&c.expiresAt>Date.now()).slice(0,5);
   for(const c of coupons)modules.push({id:'coupon_'+c.id.slice(0,20),header:c.title,body:(c.message+' · Válido hasta '+new Date(c.expiresAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})).slice(0,500)});
   const origin=member.origin;
