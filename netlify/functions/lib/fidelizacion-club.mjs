@@ -38,6 +38,11 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  }
  if(!memberId(body.id))fail(400,'Cliente inválido.');
  const ref=members.doc(body.id),now=Date.now();
+ if(a==='club-history'){
+  const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
+  const s=await ledger(db,prod).where('memberId','==',body.id).limit(101).get();
+  return {items:s.docs.slice(0,100).map(d=>d.data()).filter(x=>x.origin===origin).sort((a,b)=>b.at-a.at),limited:s.size>100};
+ }
  if(a==='club-activate'){
   if(!key(body.planId)||!key(body.requestId)||body.confirm!==true||!['Efectivo','MercadoPago','Transferencia','Otro'].includes(body.method)||!money(body.expectedCents))fail(400,'Confirmá el cobro y el plan.');
   const log=ledger(db,prod).doc(hash(origin+'|payment|'+body.requestId));

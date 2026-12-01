@@ -1,7 +1,7 @@
 import {eligibleReward,rewardDiscountCents} from '../../shared/loyalty-reward.mjs?v=1';
 export function setupPOSLoyalty(auth){
  const $=id=>document.getElementById('pos-loyal-'+id),root=$('box'),dni=$('dni'),register=$('register'),msg=$('status'),result=$('result'),retry=$('retry');
- let resultLink=null,member=null,version=0,busy=false,registrationLink=null,lookupTimer=null,selectedProduct='',getItems=()=>[],getProducts=()=>[],onChange=()=>{};
+ let clubAttempt=null,clubCaja=()=>null,clubAttemptBusy=false,resultLink=null,member=null,version=0,busy=false,registrationLink=null,lookupTimer=null,selectedProduct='',getItems=()=>[],getProducts=()=>[],onChange=()=>{};
  const fmt=n=>Number(n).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
  const rewardBox=$('reward'),rewardSelect=$('reward-product');
  async function api(action,data={}){
@@ -11,15 +11,33 @@ export function setupPOSLoyalty(auth){
  }
  const normalized=()=>dni.value.replace(/\D/g,'');
  function state(value,text=''){root.dataset.state=value;msg.textContent=text;}
- function clear(){clearTimeout(lookupTimer);lookupTimer=null;version++;busy=false;member=null;selectedProduct='';registrationLink=null;rewardBox.hidden=true;$('coupons').hidden=true;register.hidden=true;$('open-register').hidden=true;$('member-info').hidden=true;$('link-wrap').hidden=true;$('clear').hidden=!dni.value;state('idle');onChange();}
+ function clear(){clearTimeout(lookupTimer);lookupTimer=null;version++;busy=false;member=null;selectedProduct='';registrationLink=null;rewardBox.hidden=true;$('coupons').hidden=true;$('club').hidden=true;register.hidden=true;$('open-register').hidden=true;$('member-info').hidden=true;$('link-wrap').hidden=true;$('clear').hidden=!dni.value;state('idle');onChange();}
  function reset(){dni.value='';clear();for(const id of ['name','phone','birthdate'])$(id).value='';$('accept').checked=false;$('consent').checked=false;}
  function couponList(container,coupons,action){container.replaceChildren();container.hidden=!coupons?.length;for(const c of coupons||[]){const row=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('small');title.textContent=c.title;desc.textContent=c.message+' · vence '+new Date(c.expiresAt).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});row.append(title,desc);if(action){const btn=document.createElement('button');btn.type='button';btn.textContent='Registrar canje';btn.onclick=()=>action(c,btn);row.append(btn);}container.append(row);}}
+ function renderClub(m){
+  const root=$('club');root.replaceChildren();root.hidden=!m.club;if(!m.club)return;
+  const title=document.createElement('strong');title.textContent=m.club.name+' · '+(m.club.status==='active'?'Activo':'No vigente');root.append(title);
+  for(const b of m.club.benefits||[]){
+   const row=document.createElement('div'),label=document.createElement('small'),btn=document.createElement('button');
+   label.textContent=b.label+' · '+b.remaining+'/'+b.limit+' disponibles';btn.type='button';btn.textContent=b.remaining?'Canjear beneficio':'Agotado';btn.disabled=!b.remaining||m.club.status!=='active'||clubAttemptBusy;
+   btn.onclick=async()=>{
+    if(clubAttemptBusy||member?.id!==m.id)return;
+    const cajaId=clubCaja();if(!cajaId){alert('Abrí una caja para registrar el consumo.');return;}
+    if(getItems().length){alert('Registrá el beneficio por separado, con el carrito vacío.');return;}
+    if(!confirm('¿Entregar '+b.label+' a '+m.name+'? No genera cobro ni sellos.'))return;
+    const signature=[m.id,b.id,cajaId].join('|');if(clubAttempt?.signature!==signature)clubAttempt={signature,id:crypto.randomUUID()};
+    clubAttemptBusy=true;btn.disabled=true;const v=version;
+    try{const r=await api('pos-club-use',{id:m.id,benefitId:b.id,cajaId,requestId:clubAttempt.id,confirm:true});clubAttempt=null;if(version===v&&member?.id===m.id){member={...m,club:r.club};state('found',r.simulated?'Canje de prueba registrado. Stock real intacto.':'Beneficio entregado. No se generó un cobro.');}}
+    catch(e){if(version===v)state('error',e.message);}finally{clubAttemptBusy=false;if(version===v&&member?.id===m.id)renderClub(member);}
+   };row.append(label,btn);root.append(row);
+  }
+ }
  function showMember(m){
   member=m;state('found');register.hidden=true;$('open-register').hidden=true;$('clear').hidden=false;$('member-info').hidden=false;
   $('name-display').textContent=m.name;$('balance').textContent=m.stamps+' / '+m.goal;
   const dots=$('dots');dots.replaceChildren();dots.hidden=m.goal>12;
   if(!dots.hidden)for(let i=0;i<m.goal;i++){const dot=document.createElement('span');if(i<m.stamps){dot.className='filled';dot.textContent='✓';}dots.append(dot);}
-  couponList($('coupons'),m.coupons);$('progress').textContent=m.stamps>=m.goal?'¡Objetivo alcanzado! '+(m.reward||''):'Le faltan '+(m.goal-m.stamps)+' sellos'+(m.reward?' para '+m.reward:'.');onChange();
+  renderClub(m);couponList($('coupons'),m.coupons);$('progress').textContent=m.stamps>=m.goal?'¡Objetivo alcanzado! '+(m.reward||''):'Le faltan '+(m.goal-m.stamps)+' sellos'+(m.reward?' para '+m.reward:'.');onChange();
  }
  async function copyPrivate(url,button){
   if(!url)return;
@@ -63,6 +81,7 @@ export function setupPOSLoyalty(auth){
  }
  rewardSelect.onchange=()=>{selectedProduct=rewardSelect.value;onChange();};
  function bindCart(items,products,change){getItems=items;getProducts=products;onChange=change;}
+ function bindClubCaja(getter){clubCaja=getter;}
  async function redeem(data){const d=await api('pos-reward-checkout',data);showResult({...d,saleId:data.saleId});return d;}
  
  async function restore(id){
@@ -82,5 +101,5 @@ export function setupPOSLoyalty(auth){
  async function recover(){retry.disabled=true;try{const d=await api('pos-pending');if(!d.items.length){alert('No hay acreditaciones pendientes de tus ventas.');return;}let ok=0;for(const v of d.items)if(await credit(v.id))ok++;alert(ok+' de '+d.items.length+' acreditaciones recuperadas. No se cobraron ventas nuevas.');retry.hidden=ok===d.items.length&&!d.limited;}catch(e){alert(e.message);}finally{retry.disabled=false;}}
  retry.onclick=recover;$('result-close').onclick=()=>{result.hidden=true;resultLink=null;$('result-link-wrap').hidden=true;};
  async function checkPending(){try{const d=await api('pos-pending');retry.hidden=!d.items.length;}catch{}}
- reset();return {reset,selected,lock,freeze,restore,credit,checkPending,bindCart,renderReward,quote,redeem};
+ reset();return {reset,selected,lock,freeze,restore,credit,checkPending,bindCart,bindClubCaja,renderReward,quote,redeem};
 }
