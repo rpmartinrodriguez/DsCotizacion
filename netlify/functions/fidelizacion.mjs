@@ -1,3 +1,5 @@
+import {clubAction} from './lib/fidelizacion-club.mjs';
+import {clubView} from '../../shared/club-core.mjs';
 import {syncMemberWallet,walletSyncAction} from './lib/fidelizacion-wallet-sync.mjs';
 import {marketingAction,activeCoupons,redeemCoupon} from './lib/fidelizacion-marketing.mjs';
 import {rewardCheckout,deleteLinkedSale} from './lib/fidelizacion-pos-reward.mjs';
@@ -76,7 +78,7 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),club:clubView(m),stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
@@ -84,7 +86,7 @@ export default async function(request,context){
    if(action==='invite-status'){
     if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],club:registered?clubView(m):null,stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
@@ -110,6 +112,12 @@ export default async function(request,context){
    }
   }
   const {uid,profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+  if(typeof action==='string'&&(action.startsWith('club-')||action==='pos-club-use')){
+   if(profile.rol!=='master'&&(action!=='pos-club-use'||profile.permisos?.mostrador!==true))fail(403,'Sin permiso para gestionar el Club.');
+   const result=await clubAction({db,origin,prod,uid,profile,members,body});
+   if(['club-activate','club-cancel','pos-club-use'].includes(action)&&!result.alreadyRegistered)await Promise.all([syncGoogle(members.doc(body.id),prod,program),syncApple(db,origin,body.id)]);
+   return json(200,{ok:true,...result});
+  }
   if(typeof action==='string'&&action.startsWith('marketing-')){if(profile.rol!=='master')fail(403,'Sólo administradores.');return json(200,{ok:true,...await marketingAction({db,origin,prod,uid,body})});}
   if(action==='pos-coupon-use'){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
@@ -125,7 +133,7 @@ export default async function(request,context){
   }
   if(['pos-lookup','pos-register','pos-credit','pos-pending','pos-restore-member'].includes(action)){
    if(profile.rol!=='master'&&profile.permisos?.mostrador!==true)fail(403,'Sin permiso de Mostrador.');
-   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward,rewardPercent:program.rewardPercent,rewardCategories:program.rewardCategories,coupons:activeCoupons(m)});
+   const small=(id,m)=>({id,name:m.name,stamps:stamps(m),goal:program.goal,reward:program.reward,rewardPercent:program.rewardPercent,rewardCategories:program.rewardCategories,coupons:activeCoupons(m),club:clubView(m)});
    if(action==='pos-restore-member'){
     if(!validId(body.id))fail(400,'Cliente inválido.');
     const m=(await members.doc(body.id).get()).data();

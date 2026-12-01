@@ -1,3 +1,4 @@
+import {clubView} from '../../../shared/club-core.mjs';
 import {createHash,createHmac,timingSafeEqual,X509Certificate,createPrivateKey} from 'node:crypto';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -49,6 +50,7 @@ export function passData(c,serial,m,p,locations=[],now=Date.now()){
  const fields={headerFields:[{key:'stamps',label:'SELLOS',value:n+' / '+p.goal}],secondaryFields:[{key:'member',label:'CLIENTE',value:active?m.name:'Tarjeta dada de baja'}],auxiliaryFields:[{key:'progress',label:'TU PROGRESO',value:active?progress(n,p):'No válida'}],backFields:[{key:'reward',label:'Premio',value:p.reward||'Consultá en el local'},{key:'support',label:'Dulce Sall',value:'Consultas y baja de promociones en el local o desde tu tarjeta web privada.'}]};
  if(benefit){fields.secondaryFields.push({key:'benefit',label:benefit.kind==='birthday'?'CUMPLEAÑOS':'BENEFICIO ACTIVO',value:benefit.title});fields.backFields.unshift({key:'benefit-details',label:'Beneficio y condiciones',value:benefit.message+'\nVálido hasta '+fmtDate(benefit.expiresAt)});}
  if(active){for(const c of (Array.isArray(m.coupons)?m.coupons:[]).filter(c=>!c.usedAt&&c.expiresAt>now).slice(0,5))fields.backFields.push({key:'coupon-'+c.id,label:c.title,value:c.message+' · Válido hasta '+fmtDate(c.expiresAt)});}
+ const club=clubView(m,now);if(club)fields.backFields.push({key:'club',label:'Club Dulce Sall',value:club.name+' · '+(club.status==='active'?'Vigente hasta '+fmtDate(club.endAt):'Membresía no vigente')});
  if(latest)fields.backFields.push({key:'latest',label:'Último aviso',value:latest.title+'\n'+latest.message+'\n'+fmtDate(latest.at)});
  return {formatVersion:1,passTypeIdentifier:c.passType,teamIdentifier:c.team,serialNumber:serial,organizationName:'Dulce Sall',description:'Tarjeta de fidelización Dulce Sall',logoText:'Dulce Sall',backgroundColor:'rgb(255,150,197)',foregroundColor:'rgb(84,36,59)',labelColor:'rgb(120,50,79)',suppressStripShine:true,webServiceURL:c.origin+'/apple-wallet',authenticationToken:authToken(c,serial),storeCard:fields,...(active?{locations:locations.slice(0,10).map(l=>({latitude:l.latitude,longitude:l.longitude,relevantText:'Tu tarjeta Dulce Sall está disponible'}))}:{voided:true,locations:[]})};
 }
