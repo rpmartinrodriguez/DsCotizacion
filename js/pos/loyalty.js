@@ -18,6 +18,7 @@ export function setupPOSLoyalty(auth){
   const root=$('club');root.replaceChildren();root.hidden=!m.club;if(!m.club)return;
   const title=document.createElement('strong');title.textContent=m.club.name+' · '+(m.club.status==='active'?'Activo':'No vigente');root.append(title);
   for(const b of m.club.benefits||[]){
+   if(b.type&&b.type!=='product'){const info=document.createElement('div'),label=document.createElement('strong'),detail=document.createElement('small');label.textContent=b.label;detail.textContent=m.club.status==='active'?(b.conditions||'Beneficio comercial del plan; verificar condiciones.'):'Membresía no vigente';info.append(label,detail);root.append(info);continue;}
    const row=document.createElement('div'),label=document.createElement('small'),btn=document.createElement('button');
    label.textContent=b.label+' · '+b.remaining+'/'+b.limit+' disponibles';btn.type='button';btn.textContent=b.remaining?'Canjear beneficio':'Agotado';btn.disabled=!b.remaining||m.club.status!=='active'||clubAttemptBusy;
    btn.onclick=async()=>{

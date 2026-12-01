@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {hash} from './push-admin.mjs';
 import {Timestamp} from './firebase-rest.mjs';
-import {clubDate,clubPeriod,clubView,deductLots} from '../../../shared/club-core.mjs';
+import {clubDate,clubPeriod,clubView,deductLots,clubBenefitType} from '../../../shared/club-core.mjs';
 import {calculateProductSalePrice} from '../../../shared/pricing-core.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(s);
@@ -15,9 +15,16 @@ const initial=[{id:'classic',name:'Club Classic',priceCents:1500000,active:false
 const plansOf=x=>Array.isArray(x?.plans)?x.plans:initial;
 function checkedPlan(p){
  if(!key(p?.id)||!text(p.name,60)||!money(p.priceCents)||typeof p.active!=='boolean'||!Array.isArray(p.benefits)||p.benefits.length>10)fail(400,'Revisá nombre, precio y beneficios del plan.');
- const benefits=p.benefits.map(b=>{if(!key(b.id)||!key(b.productId)||!text(b.label,80)||!['day','week','month'].includes(b.frequency)||!Number.isInteger(b.limit)||b.limit<1||b.limit>30)fail(400,'Beneficio inválido.');return {id:b.id,productId:b.productId,label:text(b.label,80),frequency:b.frequency,limit:b.limit};});
- if(new Set(benefits.map(b=>b.id)).size!==benefits.length||new Set(benefits.map(b=>b.productId)).size!==benefits.length)fail(400,'No repitas productos en el mismo plan.');
- if(p.active&&!benefits.length)fail(400,'Configurá al menos un producto antes de habilitar el plan.');
+ const benefits=p.benefits.map(b=>{
+  const type=clubBenefitType(b);
+  if(!key(b?.id)||!text(b.label,80)||!['product','condition','loyalty','promotion'].includes(type))fail(400,'Beneficio inválido.');
+  if(type!=='product')return {id:b.id,type,label:text(b.label,80),conditions:text(b.conditions,300)};
+  if(!key(b.productId)||!['day','week','month'].includes(b.frequency)||!Number.isInteger(b.limit)||b.limit<1||b.limit>30)fail(400,'Configurá producto, frecuencia y cantidad del beneficio.');
+  return {id:b.id,type,productId:b.productId,label:text(b.label,80),frequency:b.frequency,limit:b.limit};
+ });
+ const linked=benefits.filter(b=>b.type==='product');
+ if(new Set(benefits.map(b=>b.id)).size!==benefits.length||new Set(linked.map(b=>b.productId)).size!==linked.length)fail(400,'No repitas beneficios o productos en el mismo plan.');
+ if(p.active&&!benefits.length)fail(400,'Configurá al menos un beneficio antes de habilitar el plan.');
  return {id:p.id,name:text(p.name,60),priceCents:p.priceCents,active:p.active,benefits};
 }
 export async function clubAction({db,origin,prod,uid,profile,members,body}){
@@ -33,7 +40,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  }
  if(a==='club-save-plan'){
   const p=checkedPlan(body.plan);
-  for(const benefit of p.benefits){if(!(await db.collection('recetas').doc(benefit.productId).get()).exists)fail(409,'Un producto ya no existe.');}
+  for(const benefit of p.benefits.filter(b=>b.type==='product')){if(!(await db.collection('recetas').doc(benefit.productId).get()).exists)fail(409,'Un producto ya no existe.');}
   await db.runTransaction(async tx=>{const old=(await tx.get(cfg)).data();const plans=plansOf(old).filter(x=>x.id!==p.id);if(plans.length>=20)fail(409,'Máximo de 20 planes.');tx.set(cfg,{origin,plans:[...plans,p],updatedAt:Date.now(),updatedBy:uid});});return {};
  }
  if(!memberId(body.id))fail(400,'Cliente inválido.');
@@ -74,7 +81,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
    if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
    if(old){if(old.memberId!==body.id||old.benefitId!==body.benefitId||old.uid!==uid)fail(409,'Operación ya utilizada.');return {club:clubView(m),alreadyRegistered:true};}
    const c=m.club,visible=clubView(m,now),benefit=c?.benefits?.find(b=>b.id===body.benefitId),v=visible?.benefits.find(b=>b.id===body.benefitId);
-   if(visible?.status!=='active'||!benefit||!v?.remaining)fail(409,'Beneficio agotado o membresía no vigente.');
+   if(visible?.status!=='active'||!benefit||clubBenefitType(benefit)!=='product'||!v?.remaining)fail(409,'Beneficio agotado o membresía no vigente.');
    const caja=(await tx.get(db.collection('cajas').doc(body.cajaId))).data();
    if(caja?.estado!=='abierta'||caja.eliminada===true)fail(409,'La caja no está abierta.');
    const recipeRef=db.collection('recetas').doc(benefit.productId),recipe=(await tx.get(recipeRef)).data(),stats=(await tx.get(metric)).data()||{};
