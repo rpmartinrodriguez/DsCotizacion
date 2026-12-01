@@ -1,4 +1,4 @@
-import {setupClub} from './club.js?v=2';
+import {setupClub} from './club.js?v=3';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';

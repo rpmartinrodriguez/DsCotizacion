@@ -13,18 +13,17 @@ const ledger=(db,prod)=>db.collection('dsClubLedger'+(prod?'Live':'Test'));
 const metrics=(db,origin,prod,month)=>db.collection('dsClubMetrics'+(prod?'Live':'Test')).doc(hash(origin+'|'+month));
 const initial=[{id:'classic',name:'Club Classic',priceCents:1500000,active:false,benefits:[]},{id:'plus',name:'Club Plus',priceCents:2000000,active:false,benefits:[]},{id:'premium',name:'Club Premium',priceCents:2500000,active:false,benefits:[]}];
 const plansOf=x=>Array.isArray(x?.plans)?x.plans:initial;
-function checkedPlan(p){
- if(!key(p?.id)||!text(p.name,60)||!money(p.priceCents)||typeof p.active!=='boolean'||!Array.isArray(p.benefits)||p.benefits.length>10)fail(400,'Revisá nombre, precio y beneficios del plan.');
+export function checkedPlan(p){
+ if(!key(p?.id)||!text(p.name,60)||!money(p.priceCents)||typeof p.active!=='boolean'||!Array.isArray(p.benefits)||p.benefits.length>20)fail(400,'Revisá nombre, precio y beneficios del plan.');
  const benefits=p.benefits.map(b=>{
   const type=clubBenefitType(b);
-  if(!key(b?.id)||!text(b.label,80)||!['product','condition','loyalty','promotion'].includes(type))fail(400,'Beneficio inválido.');
-  if(type!=='product')return {id:b.id,type,label:text(b.label,80),conditions:text(b.conditions,300)};
+  if(!key(b?.id)||!text(b.label,300)||!['product','condition','loyalty','promotion'].includes(type))fail(400,'Beneficio inválido.');
+  if(type!=='product'||!b.productId)return {id:b.id,type:'condition',label:text(b.label,300),conditions:text(b.conditions,300)};
   if(!key(b.productId)||!['day','week','month'].includes(b.frequency)||!Number.isInteger(b.limit)||b.limit<1||b.limit>30)fail(400,'Configurá producto, frecuencia y cantidad del beneficio.');
   return {id:b.id,type,productId:b.productId,label:text(b.label,80),frequency:b.frequency,limit:b.limit};
  });
  const linked=benefits.filter(b=>b.type==='product');
  if(new Set(benefits.map(b=>b.id)).size!==benefits.length||new Set(linked.map(b=>b.productId)).size!==linked.length)fail(400,'No repitas beneficios o productos en el mismo plan.');
- if(p.active&&!benefits.length)fail(400,'Configurá al menos un beneficio antes de habilitar el plan.');
  return {id:p.id,name:text(p.name,60),priceCents:p.priceCents,active:p.active,benefits};
 }
 export async function clubAction({db,origin,prod,uid,profile,members,body}){
