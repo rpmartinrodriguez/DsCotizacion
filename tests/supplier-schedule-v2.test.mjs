@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalizeSchedule,shouldCheck,validateSchedule} from '../netlify/functions/lib/supplier-schedule.mjs';
+test('Argentina 11:00 corresponds to 14:00 UTC',()=>{const p=normalizeSchedule({enabled:true,days:[2]});assert.equal(p.time,'11:00');assert.equal(shouldCheck(p,new Date('2026-12-01T13:59:00Z')),false);assert.equal(shouldCheck(p,new Date('2026-12-01T14:00:00Z')),true);assert.equal(shouldCheck(p,new Date('2026-12-02T14:00:00Z')),false);});
+test('invalid time rejected',()=>assert.throws(()=>validateSchedule({enabled:true,days:[1],time:'25:00'})));
