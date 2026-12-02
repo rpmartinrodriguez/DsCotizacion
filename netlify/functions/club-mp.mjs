@@ -1,0 +1,32 @@
+import {admin,authorize,hash,productionOrigin} from './lib/push-admin.mjs';
+import {mpConfig,mp,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
+const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+export default async function(request){
+ try{
+  const origin=new URL(request.url).origin;
+  if(origin===productionOrigin||!/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin)||process.env.CONTEXT==='production')return json(403,{ok:false,message:'Pagos disponibles únicamente en pruebas.'});
+  if(request.method!=='POST'||request.headers.get('origin')!==origin)return json(403,{ok:false,message:'Origen no autorizado.'});
+  const raw=await request.text();if(raw.length>8000)return json(413,{ok:false});
+  const body=JSON.parse(raw),svc=admin(),db=svc.db;
+  if(body.action==='connection'){
+   const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+   if(profile.rol!=='master')return json(403,{ok:false});
+   if(!mpConfig().ready)return json(200,{ok:true,connected:false,mode:'test',message:'Faltan las credenciales de prueba o la clave Webhook.'});
+   await mp('/preapproval/search?limit=1');
+   return json(200,{ok:true,connected:true,mode:'test',message:'Mercado Pago respondió correctamente.'});
+  }
+  if(typeof body.token!=='string'||!(/^[a-f0-9]{64}$/.test(body.token)))return json(403,{ok:false,message:'Tarjeta inválida.'});
+  const ref=db.collection('dsLoyaltyMembersTest').doc(hash(body.token)),m=(await ref.get()).data();
+  if(m?.origin!==origin||m.state!=='registered')return json(403,{ok:false,message:'Tarjeta inválida.'});
+  if(body.action==='status'){
+   return json(200,{ok:true,configured:mpConfig().ready,subscription:subscriptionView(m)});
+  }
+  if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body})});
+  if(body.action==='sync'){
+   if(m.clubMp?.id)await reconcileSubscription({db,origin,id:m.clubMp.id});
+   return json(200,{ok:true,subscription:subscriptionView((await ref.get()).data())});
+  }
+  if(body.action==='cancel'&&body.confirm===true)return json(200,{ok:true,...await cancelSubscription({db,ref,origin})});
+  return json(400,{ok:false,message:'Acción inválida.'});
+ }catch(e){return json(e.status||503,{ok:false,message:e.status?e.message:'No se pudo completar la operación.'});}
+}
