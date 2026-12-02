@@ -1,4 +1,5 @@
 import {clubAction} from './lib/fidelizacion-club.mjs';
+import {submitClubRequest,requestView} from './lib/club-web.mjs';
 import {clubView} from '../../shared/club-core.mjs';
 import {syncMemberWallet,walletSyncAction} from './lib/fidelizacion-wallet-sync.mjs';
 import {marketingAction,activeCoupons,redeemCoupon} from './lib/fidelizacion-marketing.mjs';
@@ -14,7 +15,7 @@ const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Co
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const validId=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
-const publicActions=['invite-status','register','public-register','google-link','opt-out'];
+const publicActions=['invite-status','register','public-register','google-link','opt-out','club-request'];
 const policyVersion='2026-11-27-stamps';
 const dniOf=v=>typeof v==='string'?v.trim().replace(/[.\s]/g,''):'';
 const validDni=v=>/^\d{7,8}$/.test(v);
@@ -78,15 +79,16 @@ export default async function(request,context){
      return proposed;
     });
     const m=(await ref.get()).data();
-    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),club:clubView(m),stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:'registered',card,name:m.name,latestNotice:notice(m),coupons:activeCoupons(m),club:clubView(m),clubRequest:requestView(m),stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    const snap=await ref.get(), m=snap.data();
    if(!snap.exists||m.origin!==origin)fail(404,'Invitación inválida.');
    if(m.state==='pending'&&m.expiresAt<Date.now())fail(410,'La invitación venció. Solicitá una nueva en el local.');
+   if(action==='club-request')return json(200,{ok:true,...await submitClubRequest({db,ref,origin,prod,body})});
    if(action==='invite-status'){
     if(retired(m))fail(410,'Esta tarjeta fue dada de baja. Volvé a registrarte desde el QR del mostrador.');
     const registered=m.state==='registered';
-    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],club:registered?clubView(m):null,stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
+    return json(200,{ok:true,state:m.state,card:registered?m.card:null,name:registered?m.name:'',latestNotice:registered?notice(m):null,coupons:registered?activeCoupons(m):[],club:registered?clubView(m):null,clubRequest:registered?requestView(m):null,stamps:stamps(m),purchaseCount:count(m),consent:m.consent===true,googleReady:ready,appleReady:appleStatus(origin).ready,program:{goal:program.goal,reward:program.reward,mode:program.mode,minimum:program.minimum,perAmount:program.perAmount}});
    }
    if(action==='register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
