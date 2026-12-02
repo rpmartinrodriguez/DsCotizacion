@@ -1,3 +1,4 @@
+import {setupRecipeCosts} from './recetas/costs.js?v=1';
 import { 
     getFirestore, collection, onSnapshot, query, orderBy, doc, 
     setDoc, deleteDoc, addDoc, updateDoc
@@ -160,25 +161,7 @@ export function setupRecetas(app) {
     // ==================================================================
 
     // Misma referencia económica usada para guardar la receta (Stock vigente).
-    const formatearCosto = (valor, decimales = 2) =>
-        '$' + Number(valor || 0).toLocaleString('es-AR', {
-            minimumFractionDigits: 2, maximumFractionDigits: decimales
-        });
-
-    const detalleCostoIngrediente = ingrediente => {
-        const materia = materiasPrimasDisponibles.find(mp => mp.id === ingrediente.idMateriaPrima);
-        const costoUnitario = materia ? getEffectiveUnitCost(materia) : 0;
-        return {
-            costoUnitario,
-            costoCantidad: costoUnitario * (Number(ingrediente.cantidad) || 0),
-            tieneCosto: !!materia && Number.isFinite(costoUnitario) && costoUnitario > 0
-        };
-    };
-
-    const calcularCostoTotalReceta = recetaData =>
-        (recetaData.ingredientes || []).reduce(
-            (total, ing) => total + detalleCostoIngrediente(ing).costoCantidad, 0
-        );
+    const {formatearCosto,detalleCostoIngrediente,calcularCostoTotalReceta}=setupRecipeCosts(()=>materiasPrimasDisponibles);
 
     const renderizarVistaPreviaCosto = () => {
         if (!vistaPreviaCosto) return;
