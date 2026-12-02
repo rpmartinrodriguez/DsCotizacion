@@ -118,9 +118,9 @@ export function createRestServices(service){
             orderBy:(field,direction='asc')=>collection(name,{...opts,order:[{field:{fieldPath:field},direction:direction==='desc'?'DESCENDING':'ASCENDING'}]}),
             limit:n=>collection(name,{...opts,limit:n}),
             startAfter:id=>collection(name,{...opts,startAt:{values:[{referenceValue:refFor(name,id).name}],before:false}}),
-            async get(){
+            async get(transaction){
                 const structuredQuery={from:[{collectionId:name}],...(opts.filter?{where:opts.filter}:{}),...(opts.order?{orderBy:opts.order}:{}),...(opts.limit?{limit:opts.limit}:{}),...(opts.startAt?{startAt:opts.startAt}:{})};
-                const rows=await request(base+':runQuery','POST',{structuredQuery});
+                const rows=await request(base+':runQuery','POST',{structuredQuery,...(transaction?{transaction}:{})});
                 const docs=rows.filter(r=>r.document).map(r=>snapshot(refFor(name,r.document.name.split('/').at(-1)),r.document));
                 return {docs,size:docs.length,empty:docs.length===0};
             }
