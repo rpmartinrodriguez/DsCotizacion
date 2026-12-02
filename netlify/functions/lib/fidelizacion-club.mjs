@@ -70,7 +70,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
    // Se conserva la misma configuración durante toda la vigencia; nuevos socios reciben la última versión.
    const startAt=active?previous.startAt:now,endAt=(active?previous.endAt:now)+30*86400000;
    const c={status:'active',planId:p.id,planName:active?previous.planName:p.name,startAt,endAt,benefits:active?previous.benefits:p.benefits,usage:previous?.usage||{},updatedAt:now};
-   tx.set(ref,{club:c},{merge:true});if(requestView(m)?.planId===p.id)tx.update(ref,{clubRequest:{...m.clubRequest,status:'fulfilled',closedAt:now,closedBy:uid}});tx.set(log,{origin,memberId:body.id,type:'payment',planId:p.id,amountCents:p.priceCents,method:body.method,at:now,uid,startAt,endAt});
+   tx.update(ref,{club:c,...(requestView(m)?.planId===p.id?{clubRequest:{...m.clubRequest,status:'fulfilled',closedAt:now,closedBy:uid}}:{})});tx.set(log,{origin,memberId:body.id,type:'payment',planId:p.id,amountCents:p.priceCents,method:body.method,at:now,uid,startAt,endAt});
    tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+p.priceCents,payments:(stats.payments||0)+1},{merge:true});
    return {club:clubView({...m,club:c},now)};
   });
