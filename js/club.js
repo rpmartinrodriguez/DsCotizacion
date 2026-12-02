@@ -5,7 +5,7 @@ const date=n=>new Date(n).toLocaleDateString('es-AR',{timeZone:'America/Argentin
 const freq={day:'día',week:'semana',month:'mes'};
 export function setupClub(api,root){
  const $=id=>root.querySelector('[data-club="'+id+'"]');
- let plans=[],rows=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
+ let plans=[],rows=[],requests=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
  const status=t=>{$('status').textContent=t;};
  const run=async(btn,fn)=>{if(btn.disabled)return;btn.disabled=true;try{await fn();}catch(e){status(e.message);}finally{btn.disabled=false;}};
  function option(value,label){const o=el('option',label);o.value=value;return o;}
@@ -32,13 +32,25 @@ export function setupClub(api,root){
   $('member-count').textContent=rows.filter(m=>m.club?.status==='active').length+' socios activos'+(next?' (páginas cargadas; hay más clientes)':'');
   $('more').hidden=!next;
  }
+ function renderRequests(d){
+  requests=d.requests||[];
+  const out=$('requests');out.replaceChildren();
+  $('request-count').textContent=requests.length+(d.requestsLimited?'+':'')+' pendientes';
+  if(!requests.length)out.append(el('p','No hay solicitudes pendientes.'));
+  for(const m of requests){
+   const c=el('article',undefined,'club-member'),v=el('div');
+   v.append(el('strong',m.name||'Cliente'),el('small','DNI '+(m.dni||'—')+(m.phone?' · '+m.phone:'')),el('span',m.clubRequest.planName+' · '+money(m.clubRequest.priceCents)),el('small','Solicitado el '+date(m.clubRequest.requestedAt)));
+   const b=el('button','Gestionar solicitud');b.type='button';b.onclick=()=>selectMember(m);c.append(v,b);out.append(c);
+  }
+  if(d.requestsLimited)out.append(el('small','Se muestran hasta 100 solicitudes. Cerrá o gestioná las primeras para ver las restantes.'));
+ }
  function renderStats(d){
   const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros del mes',money(d.stats.incomeCents)],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
   $('month').textContent='Mes '+d.month+' · Sólo movimientos del Club. No incluye costos fijos ni impuestos.';
  }
  async function load(append=false){
   if(loading)return;loading=true;
-  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMembers();}finally{loading=false;}
+  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMembers();renderRequests(d);}finally{loading=false;}
  }
  function benefitRow(b={}){
   const row=el('div',undefined,'club-template-item');row.dataset.id=b.id||crypto.randomUUID();
@@ -59,9 +71,9 @@ export function setupClub(api,root){
  }
  $('plan-name').oninput=drawPlanPreview;$('plan-price').oninput=drawPlanPreview;
  function selectMember(m){
-  selected=m;paymentAttempt=null;$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
+  selected=m;paymentAttempt=null;$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';const pending=m.clubRequest;$('member-request').hidden=!pending;$('dismiss-request').hidden=!pending;$('member-request').textContent=pending?'Solicitud web: '+pending.planName+' · '+money(pending.priceCents)+' al solicitar. Verificá el precio vigente antes de cobrar.':'';const p=pending&&plans.find(p=>p.id===pending.planId&&p.active);$('member-plan').value=p?p.id:'';$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
  }
- async function updateSelected(result){const m={...selected,club:result.club};await load();selectMember(rows.find(x=>x.id===m.id)||m);}
+ async function updateSelected(result){const m={...selected,club:result.club,clubRequest:result.clubRequest??null};await load();selectMember(requests.find(x=>x.id===m.id)||rows.find(x=>x.id===m.id)||m);}
  $('reload').onclick=()=>run($('reload'),()=>load());
  $('more').onclick=()=>run($('more'),()=>load(true));
  $('search').oninput=renderMembers;$('filter').onchange=renderMembers;
@@ -78,6 +90,10 @@ export function setupClub(api,root){
   const signature=JSON.stringify([selected.id,p.id,p.priceCents,method]);if(paymentAttempt?.signature!==signature)paymentAttempt={signature,id:crypto.randomUUID()};
   if(!confirm('¿Confirmar que recibiste '+money(p.priceCents)+' por '+p.name+'? Registra el cobro del Club; no lo ingresa en Caja automáticamente.'))return;
   const d=await api('club-activate',{id:selected.id,planId:p.id,expectedCents:p.priceCents,method,requestId:paymentAttempt.id,confirm:true});paymentAttempt=null;await updateSelected(d);status('Membresía guardada. No se duplicó ningún cobro de Caja.');
+ });
+ $('dismiss-request').onclick=()=>run($('dismiss-request'),async()=>{
+  if(!selected||!confirm('¿Cerrar esta solicitud sin activar una membresía ni registrar un cobro?'))return;
+  await updateSelected(await api('club-dismiss-request',{id:selected.id,confirm:true}));status('Solicitud cerrada.');
  });
  $('member-cancel').onclick=()=>run($('member-cancel'),async()=>{if(!selected||!confirm('¿Cancelar el acceso a beneficios desde ahora? No reintegra el importe pagado.'))return;await updateSelected(await api('club-cancel',{id:selected.id,confirm:true}));status('Membresía cancelada.');});
  $('close-member').onclick=()=>{$('member-editor').hidden=true;selected=null;paymentAttempt=null;};
