@@ -1,5 +1,6 @@
 import {createHmac,timingSafeEqual,randomUUID} from 'node:crypto';
 import {hash} from './push-admin.mjs';
+import {clubDate} from '../../../shared/club-core.mjs';
 import {clubSettingsRef,publicPlans} from './club-web.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -53,7 +54,8 @@ export async function createSubscription({db,ref,origin,body}){
    if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl)return {existing:old.checkoutUrl};
    fail(409,'Ya existe una contratación o intento pendiente. Verificá su estado antes de iniciar otro.');
   }
-  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,status:'creating',createdAt:Date.now()};
+  const planSnapshot=settings.plans.find(x=>x.id===p.id);
+  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,benefits:planSnapshot.benefits||[],status:'creating',createdAt:Date.now()};
   tx.update(ref,{clubMp:state});
   tx.set(attemptRef(db,origin,reference),{origin,memberId:ref.id,...state});
   return {plan:p,state};
@@ -66,7 +68,7 @@ export async function createSubscription({db,ref,origin,body}){
  await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data(),a=attemptRef(db,origin,reference),old=(await tx.get(a)).data();
   if(m?.clubMp?.reference!==reference||!old)fail(409,'Intento de contratación no disponible.');
-  const state={...m.clubMp,id:d.id,status:d.status==='authorized'?'authorized':'pending',checkoutUrl:url};
+  const state={...m.clubMp,id:d.id,status:m.clubMp.status==='creating'?(d.status==='authorized'?'authorized':'pending'):m.clubMp.status,checkoutUrl:url};
   tx.update(ref,{clubMp:state});tx.update(a,{id:d.id,status:state.status});
  });
  return {checkoutUrl:url};
@@ -93,4 +95,58 @@ export async function cancelSubscription({db,ref,origin}){
  if(m?.origin!==origin||m.state!=='registered'||!validId(s?.id))fail(409,'No hay suscripción vinculada.');
  if(s.status!=='cancelled')await mp('/preapproval/'+encodeURIComponent(s.id),{method:'PUT',body:{status:'cancelled'}});
  return reconcileSubscription({db,origin,id:s.id});
+}
+
+export function paidPeriod(debitDate){
+ const start=Date.parse(debitDate);
+ if(!Number.isFinite(start))fail(409,'Fecha del período no válida.');
+ const d=new Date(start),day=d.getUTCDate();
+ d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);
+ const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+ d.setUTCDate(Math.min(day,last));return {startAt:start,endAt:d.getTime()};
+}
+export function validateInvoice(invoice,payment,attempt){
+ if(invoice.currency_id!=='ARS'||cents(invoice.transaction_amount)!==attempt.priceCents||payment.currency_id!=='ARS'||cents(payment.transaction_amount)!==attempt.priceCents||String(invoice.payment?.id)!==String(payment.id)||invoice.preapproval_id!==attempt.id)fail(409,'La factura y el pago no coinciden con la suscripción.');
+ return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
+}
+export async function reconcileInvoice({db,origin,id}){
+ if(!/^\d{1,30}$/.test(id))fail(400,'Factura inválida.');
+ const invoice=await mp('/authorized_payments/'+id);
+ if(String(invoice.id)!==id||!validId(invoice.preapproval_id))fail(409,'Factura no válida.');
+ const sub=await mp('/preapproval/'+encodeURIComponent(invoice.preapproval_id));
+ if(!/^dsclub-[a-f0-9-]{36}$/.test(sub.external_reference||''))return {ignored:true};
+ const a=attemptRef(db,origin,sub.external_reference);
+ const attempt=(await a.get()).data();
+ if(!attempt||attempt.origin!==origin)return {ignored:true};
+ await reconcileSubscription({db,origin,id:invoice.preapproval_id});
+ const pid=String(invoice.payment?.id||'');
+ const payment=/^\d{1,30}$/.test(pid)?await mp('/v1/payments/'+pid):null;
+ const ref=db.collection('dsLoyaltyMembersTest').doc(attempt.memberId);
+ const log=db.collection('dsClubMpInvoicesTest').doc(hash(origin+'|'+id));
+ return db.runTransaction(async tx=>{
+  const m=(await tx.get(ref)).data(),latest=(await tx.get(a)).data(),prior=(await tx.get(log)).data();
+  if(m?.state!=='registered'||m.origin!==origin||m.clubMp?.reference!==sub.external_reference||!latest||latest.id!==invoice.preapproval_id)return {ignored:true};
+  const approved=payment?validateInvoice(invoice,payment,latest):false;
+  const state=payment?.status||invoice.payment?.status||invoice.status||'pending';
+  const paidAt=Date.parse(payment?.date_approved)||Date.now(),period=paidPeriod(invoice.debit_date);
+  const status=approved?'approved':state;
+  const updated=Date.parse(payment?.date_last_updated||invoice.last_modified)||0;
+  if(prior?.updatedAt>updated)return {ignored:true};
+  const month=clubDate(paidAt).slice(0,7);
+  const metric=db.collection('dsClubMetricsTest').doc(hash(origin+'|'+month));
+  const stats=(await tx.get(metric)).data()||{};
+  const firstApproval=approved&&!prior?.counted;
+  const club=m.club,mpState={...m.clubMp,lastPaymentStatus:status,lastPaymentAt:paidAt};
+  let patch={clubMp:mpState};
+  if(approved&&(!club||club.endAt<=period.endAt)&&(!club||club.source==='mp-test'||club.endAt<=Date.now())){
+   patch.club={status:'active',source:'mp-test',invoiceId:id,planId:latest.planId,planName:latest.planName,startAt:period.startAt,endAt:period.endAt,benefits:latest.benefits||[],usage:club?.planId===latest.planId?club.usage||{}:{},updatedAt:Date.now()};
+   if(m.clubRequest?.planId===latest.planId)patch.clubRequest={...m.clubRequest,status:'fulfilled',closedAt:Date.now()};
+  }
+  // A reversed payment must not leave the corresponding simulated membership active.
+  if(!approved&&prior?.counted&&club?.source==='mp-test'&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
+  tx.update(ref,patch);
+  tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:true});
+  if(firstApproval)tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
+  return {status,simulated:true};
+ });
 }
