@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {requestView} from './club-web.mjs';
+import {subscriptionView} from './club-mp.mjs';
 import {hash} from './push-admin.mjs';
 import {Timestamp} from './firebase-rest.mjs';
 import {clubDate,clubPeriod,clubView,deductLots,clubBenefitType} from '../../../shared/club-core.mjs';
@@ -33,8 +34,8 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
   const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{};
   const q=members.orderBy('__name__').limit(101),page=await (memberId(body.after)?q.startAfter(body.after):q).get();
   const pending=await members.where('clubRequest.status','==','pending').limit(101).get();
-  const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubRequest:requestView(d.data())}));
-  return {plans:plansOf(settings),requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubRequest:requestView(d.data())})),next:page.size>100?page.docs[99].id:null};
+  const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data())}));
+  return {plans:plansOf(settings),requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data())})),next:page.size>100?page.docs[99].id:null};
  }
  if(a==='club-products'){
   const q=db.collection('recetas').orderBy('__name__').limit(101),page=await (key(body.after)?q.startAfter(body.after):q).get();
@@ -62,6 +63,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
   return db.runTransaction(async tx=>{
    const m=(await tx.get(ref)).data(),settings=(await tx.get(cfg)).data(),old=(await tx.get(log)).data(),stats=(await tx.get(metric)).data()||{};
    if(!m||m.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
+   if(!prod&&m.clubMp&&m.clubMp.status!=='cancelled')fail(409,'Gestioná esta suscripción desde Mercado Pago, no registres un cobro manual duplicado.');
    if(old){if(old.memberId!==body.id||old.planId!==body.planId||old.amountCents!==body.expectedCents||old.method!==body.method)fail(409,'La operación corresponde a otro cobro.');return {club:clubView(m),alreadyRegistered:true};}
    const p=plansOf(settings).find(p=>p.id===body.planId&&p.active);
    if(!p||p.priceCents!==body.expectedCents)fail(409,'El plan o el precio cambió. Actualizá la pantalla.');
