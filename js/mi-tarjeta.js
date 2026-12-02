@@ -1,5 +1,6 @@
 const $=id=>document.getElementById('p-'+id);
 let token=location.hash.slice(1);const publicEntry=!token;
+const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null;
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
 const dateParts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
@@ -11,6 +12,7 @@ async function api(action,data={}){
 }
 function error(e){status(e.message);if(e.status===410){$('card').hidden=true;$('register').hidden=true;$('new').hidden=false;walletUrl='';walletReady=false;}}
 function show(d){
+ registeredCard=d.state==='registered';currentRequest=d.clubRequest||null;renderOffer();
  const club=$('club');club.replaceChildren();club.hidden=!d.club;if(d.club){const add=(tag,t)=>{const n=document.createElement(tag);n.textContent=t;club.append(n);};add('small','CLUB DULCE SALL');add('strong',d.club.name);add('p',d.club.status==='active'?'Membresía vigente hasta '+new Date(d.club.endAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Membresía no vigente');for(const b of d.club.benefits||[])add('p',b.type&&b.type!=='product'?b.label+(b.conditions?' · '+b.conditions:''):b.label+' · '+b.remaining+'/'+b.limit+' disponibles');}
  const p=d.program||{goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000},n=d.stamps||0;
  $('client').textContent=d.name||'';$('stamps').textContent=n+' / '+p.goal+' sellos';$('purchases').textContent=(d.purchaseCount||0)+' compras';
@@ -30,10 +32,46 @@ async function prepareWallet(){
 }
 async function load(){show(await api('invite-status'));if(!$('card').hidden)await prepareWallet();}
 async function run(b,fn){if(b.disabled)return;b.disabled=true;try{await fn();}catch(e){error(e);}finally{b.disabled=false;}}
-$('register').onsubmit=e=>{e.preventDefault();run(e.submitter||$('register').querySelector('button'),async()=>{if(publicEntry&&!token)token=randomToken();const d=await api(publicEntry?'public-register':'register',{name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,dni:$('dni').value,accept:$('accept').checked,consent:$('consent').checked});if(publicEntry)history.replaceState(null,'',location.pathname+'#'+token);show(d);await prepareWallet();});};
+$('register').onsubmit=e=>{e.preventDefault();run(e.submitter||$('register').querySelector('button'),async()=>{if(publicEntry&&!token)token=randomToken();const d=await api(publicEntry?'public-register':'register',{name:$('name').value,phone:$('phone').value,birthdate:$('birthdate').value,dni:$('dni').value,accept:$('accept').checked,consent:$('consent').checked});if(publicEntry)history.replaceState(null,'',location.pathname+location.search+'#'+token);show(d);await prepareWallet();});};
 $('google').onclick=async()=>{try{show(await api('invite-status'));if($('card').hidden)return;if(!walletUrl)await prepareWallet();if(walletUrl)location.assign(walletUrl);}catch(e){error(e);}};
 $('optout').onclick=()=>run($('optout'),async()=>{await api('opt-out');await load();status('Ya no recibirás promociones desde nuestro sistema.');});
 $('apple').onclick=()=>{if($('apple').hidden||!token)return;const form=document.createElement('form');form.method='POST';form.action='/.netlify/functions/apple-wallet-issue';const field=document.createElement('input');field.type='hidden';field.name='token';field.value=token;form.append(field);document.body.append(form);form.submit();};
 $('refresh').onclick=()=>run($('refresh'),load);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('card').hidden)load().catch(error);});
-if(publicEntry){$('register').hidden=false;status('Completá tus datos para obtener tu tarjeta.');}else if(/^[a-f0-9]{64}$/.test(token))load().catch(error);else status('Enlace privado inválido.');
+if(publicEntry){$('register').hidden=false;status(selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(/^[a-f0-9]{64}$/.test(token))load().catch(error);else status('Enlace privado inválido.');
+
+function renderOffer(){
+ if(!selectedPlan)return;
+ $('offer').hidden=false;
+ $('existing').hidden=registeredCard;
+ $('request').hidden=!registeredCard||!offer;
+ if(!offer)return;
+ $('offer-name').textContent=offer.name;
+ $('offer-price').textContent=(offer.priceCents/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'})+' / '+offer.periodDays+' días';
+ $('offer-benefits').replaceChildren();
+ for(const b of offer.benefits||[]){const li=document.createElement('li');li.textContent=b;$('offer-benefits').append(li);}
+ const pending=currentRequest?.planId===offer.id&&currentRequest?.priceCents===offer.priceCents;
+ $('request').hidden=!registeredCard||pending;
+ $('request-status').textContent=pending?'Solicitud recibida. Acercate al local para confirmar el pago. Tus beneficios todavía no están activos.':registeredCard?'Confirmá tu solicitud para que podamos gestionarla en el local.':'Registrate o usá tu tarjeta existente para continuar.';
+}
+async function loadOffer(){
+ if(!selectedPlan)return;
+ $('offer').hidden=false;$('request-status').textContent='Consultando plan…';
+ try{
+  const r=await fetch('/.netlify/functions/club-plans',{cache:'no-store'}),d=await r.json();
+  if(!r.ok||!d.ok)throw Error('No pudimos consultar el plan.');
+  offer=d.plans.find(p=>p.id===selectedPlan)||null;
+  if(!offer)throw Error('Este plan ya no está disponible. Podés volver a la web y elegir otro.');
+  renderOffer();
+ }catch(e){offer=null;$('request').hidden=true;$('request-status').textContent=e.message;}
+}
+$('request').onclick=()=>run($('request'),async()=>{
+ if(!registeredCard||!offer)return;
+ try{const d=await api('club-request',{planId:offer.id,expectedCents:offer.priceCents,confirm:true});currentRequest=d.clubRequest;renderOffer();}
+ catch(e){await loadOffer();$('request-status').textContent=e.message;}
+});
+$('existing-open').onclick=()=>{
+ try{const u=new URL($('existing-url').value.trim());if(u.origin!==location.origin||u.pathname!=='/mi-tarjeta.html'||!/^[a-f0-9]{64}$/.test(u.hash.slice(1)))throw Error('Pegá el enlace privado válido de tu tarjeta.');location.assign(location.pathname+location.search+u.hash);}
+ catch(e){$('request-status').textContent='Pegá el enlace privado válido de tu tarjeta o consultá en el local.';}
+};
+if(selectedPlan){renderOffer();loadOffer();}
