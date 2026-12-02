@@ -4,7 +4,7 @@ import {admin,dispatchOnce,productionOrigin,money,hash} from './lib/push-admin.m
 import {Timestamp} from './lib/firebase-rest.mjs';
 import {argentinaDay,shouldCheck,scheduleRef} from './lib/supplier-schedule.mjs';
 import {validRunSignature} from './lib/supplier-run-auth.mjs';
-const normal=s=>String(s||'').toLowerCase().trim().replace(/^(g|grs|gramo|gramos)$/,'gr').replace(/^(kilo|kilos)$/,'kg').replace(/^(un|u|unidades)$/,'unidad').replace(/^(lt|litro|litros)$/,'l');
+import {prepareSupplierUpdate} from './lib/supplier-cost-update.mjs';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function observe(db,d,day){
  const v=d.data(),url=String(v.proveedorUrl||'').trim();
@@ -17,21 +17,32 @@ async function observe(db,d,day){
   try{observed=await supplier.detectSupplierPrice(url);break;}catch(e){error=e;if(attempt===0)await wait(1000);}
  }
  if(!observed){await state.set({lastError:String(error?.message||'Consulta fallida').slice(0,250),lastAttempt:Timestamp.now()},{merge:true});return {kind:'error',id:d.id,name};}
- const qty=Number(v.proveedorPresentacionCantidad)||0,unit=normal(v.proveedorPresentacionUnidad),detectedQty=Number(observed.packageQuantity)||0,detectedUnit=normal(observed.packageUnit);
- if(qty&&unit&&detectedQty&&detectedUnit&&(qty!==detectedQty||unit!==detectedUnit)){await state.set({lastError:'La presentación detectada difiere de la configurada.',lastAttempt:Timestamp.now()},{merge:true});return {kind:'error',id:d.id,name};}
- const key=hash(url+'|'+qty+'|'+unit),next=Number(observed.price);
- if(!Number.isFinite(next)||next<=0)return {kind:'error',id:d.id,name};
- return db.runTransaction(async tx=>{
-  const current=(await tx.get(state)).data()||{};
-  if(current.runDayV2===day&&current.runResultV2)return current.runResultV2;
-  const before=current.key===key?Number(current.price)||0:Number(v.proveedorPrecioActual)||0;
-  const kind=before>0&&next-before>=.01?'increase':before>0&&before-next>=.01?'decrease':'same';
-  const result={kind,id:d.id,name,before,next,...(kind==='increase'?{variation:(next-before)/before*100}:{})};
-  const checkedAt=Timestamp.now(),history=current.key===key&&Array.isArray(current.history)?current.history:[];
-  const recorded=history.length&&Number(history[0].price)===next?history:[{price:next,previous:before||null,at:checkedAt},...history].slice(0,30);
-  tx.set(state,{key,price:next,checkedAt,source:observed.source||'',host:observed.host||'',name,day,history:recorded,configuredQty:qty,configuredUnit:unit,url,runDayV2:day,runResultV2:result,lastError:''});
-  return result;
- });
+ try{
+  return await db.runTransaction(async tx=>{
+   const current=(await tx.get(state)).data()||{};
+   if(current.runDayV2===day&&current.runResultV2)return current.runResultV2;
+   const fresh=await tx.get(d.ref);
+   if(!fresh.exists)throw Error('La materia prima ya no existe.');
+   const data=fresh.data();
+   for(const field of ['proveedorUrl','proveedorPresentacionCantidad','proveedorPresentacionUnidad','proveedorPresentacionFuente','proveedorCantidad','unidad','proveedorPrecioActual','proveedorCostoUnitarioActual','costoReferenciaProveedorUnitario']){
+    if((data[field]??null)!==(v[field]??null))throw Error('La materia prima fue modificada durante la consulta.');
+   }
+   const checkedAt=Timestamp.now();
+   const update=await prepareSupplierUpdate(tx,db,d.id,data,observed,checkedAt);
+   const key=hash(url+'|'+update.qty+'|'+update.unit);
+   const {kind,before,next,variation}=update;
+   const result={kind,id:d.id,name,before,next,...(kind==='increase'?{variation}:{}),costApplied:true,preservedSalePrices:update.pins.length};
+   const history=current.key===key&&Array.isArray(current.history)?current.history:[];
+   const recorded=history.length&&Number(history[0].price)===next?history:[{price:next,previous:before||null,at:checkedAt},...history].slice(0,30);
+   for(const pin of update.pins)tx.update(db.collection('recetas').doc(pin.id),pin.fields);
+   tx.update(d.ref,update.fields);
+   tx.set(state,{key,price:next,checkedAt,source:observed.source||'',host:observed.host||'',name,day,history:recorded,configuredQty:update.qty,configuredUnit:update.unit,url,runDayV2:day,runResultV2:result,lastError:''});
+   return result;
+  });
+ }catch(e){
+  await state.set({lastError:String(e.message||'No se pudo aplicar el costo.').slice(0,250),lastAttempt:Timestamp.now()},{merge:true});
+  return {kind:'error',id:d.id,name};
+ }
 }
 export default async function(request){
  if(process.env.CONTEXT!=='production'||new URL(request.url).origin!==productionOrigin||request.method!=='POST')return;
