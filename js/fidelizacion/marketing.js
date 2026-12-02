@@ -8,14 +8,14 @@ function renderTargets(){
  const visible=targets();$('push-targets').replaceChildren();
  for(const m of visible){const label=node('label',''),c=document.createElement('input');c.type='checkbox';c.checked=pushAll?!pushExcluded.has(m.id):pushSelected.has(m.id);c.disabled=campaignBusy;c.onchange=()=>{if(pushAll){if(c.checked)pushExcluded.delete(m.id);else pushExcluded.add(m.id);}else if(c.checked)pushSelected.add(m.id);else pushSelected.delete(m.id);$('campaign-confirm').checked=false;updatePushCount();};label.append(c,node('span',m.name+' · '+m.stamps+' sellos · '+(m.googleSaved?'Google guardada':m.googleIssued?'Google por verificar':'Sin pase Google confirmado')+(m.appleIssued?' · Apple emitida':'')));$('push-targets').append(label);}
  if(!visible.length)$('push-targets').append(node('p','No hay miembros con consentimiento en este filtro. Revisá la búsqueda, las páginas restantes o la autorización del cliente.'));
- $('push-more').hidden=!next;$('push-more').disabled=campaignBusy;
+ $('push-more').hidden=!getNext();$('push-more').disabled=campaignBusy;
  $('push-global').textContent=getProgram().promotions?'Avisos comerciales habilitados.':'Avisos comerciales desactivados en Ajustes.';
  updatePushCount();
 }
 function audienceSelected(){return pushAll||pushSelected.size>0;}
 function audienceLabel(){return pushAll?'todos los miembros autorizados del filtro'+(pushExcluded.size?' salvo '+pushExcluded.size+' excluidos':''):pushSelected.size+' cliente(s) seleccionados';}
 function audiencePayload(){return pushAll?{ids:[],audience:{mode:'all',segment:$('push-segment').value,search:$('push-search').value.trim(),exclude:[...pushExcluded]}}:{ids:[...pushSelected]};}
-function updatePushCount(){$('push-count').textContent=audienceLabel()+' · '+targets().length+' visibles'+(pushAll?' · incluye todas las páginas':getNext()?' · hay más páginas':'');$('campaign-submit').disabled=campaignBusy||!ready||!getProgram().promotions||!audienceSelected();$('marketing-create').disabled=campaignBusy||!getProgram().promotions||!audienceSelected();}
+function updatePushCount(){$('push-count').textContent=audienceLabel()+' · '+targets().length+' visibles'+(pushAll?' · incluye todas las páginas':getNext()?' · hay más páginas':'');$('campaign-submit').disabled=campaignBusy||!getReady()||!getProgram().promotions||!audienceSelected();$('marketing-create').disabled=campaignBusy||!getProgram().promotions||!audienceSelected();}
 function clearTargetFilter(){pushSelected.clear();pushAll=false;pushExcluded.clear();$('campaign-confirm').checked=false;renderTargets();}
 $('push-search').oninput=clearTargetFilter;$('push-segment').onchange=clearTargetFilter;
 $('push-select').onclick=()=>{if(campaignBusy)return;pushAll=true;pushSelected.clear();pushExcluded.clear();$('campaign-confirm').checked=false;renderTargets();$('campaign-status').textContent='Selección completa: se incluirán todos los clientes autorizados que coincidan con el filtro, aunque no estén cargados en pantalla.';};
@@ -28,7 +28,7 @@ for(const btn of document.querySelectorAll('[data-push-template]'))btn.onclick=(
 async function loadPushHistory(){const d=await api('push-history');$('push-history').replaceChildren();if(!d.items.length)$('push-history').append(node('p','Todavía no hay envíos registrados.'));for(const [i,v] of d.items.entries()){const row=node('article','');row.className='loyal-history-item'+(i===0?' latest':'');if(i===0)row.append(node('small','Último intento registrado'));row.append(node('strong',v.title||'Aviso'),node('p',v.message||''),node('small',new Date(v.at).toLocaleString('es-AR')+' · '+(v.status||'sin estado')+' · '+v.card));$('push-history').append(row);}if(d.limited)$('push-history').append(node('p','Últimos 100 intentos del entorno, filtrados para este sitio.'));pushHistoryLoaded=true;}
 $('push-history-reload').onclick=()=>run($('push-history-reload'),loadPushHistory);
 $('campaign-form').onsubmit=async e=>{
- e.preventDefault();if(campaignBusy||!getProgram().promotions||!ready||!audienceSelected()||!$('campaign-confirm').checked)return;
+ e.preventDefault();if(campaignBusy||!getProgram().promotions||!getReady()||!audienceSelected()||!$('campaign-confirm').checked)return;
  await saveMarketing(true);
 };
 let marketingDraft=null;
