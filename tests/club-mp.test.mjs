@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {mpConfig,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
+test('test mode rejects live keys and missing secrets',()=>{
+ assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'}).ready,false);
+ assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'TEST-x'}).ready,false);
+ assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'TEST-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'}).ready,true);
+});
+test('checkout uses server plan price and monthly recurrence',()=>{
+ const b=checkoutBody({plan:{name:'Plus',priceCents:2000000},email:'test@example.org',reference:'dsclub-1',origin:'https://preview.example.org'});
+ assert.equal(b.auto_recurring.transaction_amount,20000);assert.equal(b.auto_recurring.frequency_type,'months');assert.equal(b.auto_recurring.frequency,1);assert.equal(b.status,'pending');assert.equal(b.external_reference,'dsclub-1');assert.equal(b.back_url,'https://preview.example.org/mi-tarjeta.html?mpReturn=1');
+});
+test('signature verifies the resource id and rejects altered data',()=>{
+ const secret='test-secret',id='abc123',requestId='req',ts='1700000000';
+ const v1=createHmac('sha256',secret).update('id:'+id+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
+ const args={id,requestId,secret,signature:'ts='+ts+',v1='+v1};
+ assert.equal(verifySignature(args),true);assert.equal(verifySignature({...args,id:'abc124'}),false);assert.equal(verifySignature({...args,secret:'wrong'}),false);
+});
+test('calendar month handles the end of February',()=>{
+ const p=paidPeriod('2026-01-31T15:00:00Z');assert.equal(new Date(p.endAt).toISOString(),'2026-02-28T15:00:00.000Z');
+});
+test('only accredited matching ARS payment qualifies',()=>{
+ const a={id:'sub',priceCents:2000000},i={preapproval_id:'sub',currency_id:'ARS',transaction_amount:20000,payment:{id:123}},p={id:123,currency_id:'ARS',transaction_amount:20000,status:'approved',status_detail:'accredited'};
+ assert.equal(validateInvoice(i,p,a),true);assert.equal(validateInvoice(i,{...p,status:'pending'},a),false);assert.equal(validateInvoice(i,{...p,transaction_amount_refunded:20000},a),false);assert.throws(()=>validateInvoice(i,{...p,transaction_amount:100},a));assert.throws(()=>validateInvoice(i,{...p,id:124},a));
+});
+test('public view does not expose checkout URLs or external references',()=>{
+ const v=subscriptionView({clubMp:{planId:'plus',planName:'Plus',priceCents:2000000,status:'pending',checkoutUrl:'https://example.org',reference:'private'}});
+ assert.equal(v.hasCheckout,true);assert.equal('checkoutUrl' in v,false);assert.equal('reference' in v,false);
+});
