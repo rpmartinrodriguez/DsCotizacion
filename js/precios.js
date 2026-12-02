@@ -1,3 +1,5 @@
+import {setupPricePdf} from './precios/pdf.js?v=1';
+import {normalizarTexto,timestampMillis,formatPercent,formatPoints,parseLocalizedPrice,roundRetailPrice,grossMarginPercent,targetPriceForMargin,markupForPrice} from './precios/review-math.js?v=1';
 import {
     getFirestore,
     collection,
@@ -67,39 +69,6 @@ export function setupPrecios(app) {
     let productoSolicitadoAbierto = false;
     let reviewFilter = 'todos';
     let selectedReviewId = null;
-    let logoDataUrlCache = null;
-
-    const normalizarTexto = (value) =>
-        String(value || '')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase()
-            .trim();
-
-    const timestampMillis = (value) => {
-        if (!value) return 0;
-        if (typeof value.toMillis === 'function') return value.toMillis();
-        if (value.seconds !== undefined) return Number(value.seconds) * 1000;
-        const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? 0 : date.getTime();
-    };
-
-    const formatPercent = (value, digits = 1) =>
-        Number.isFinite(Number(value))
-            ? `${Number(value).toLocaleString('es-AR', {
-                minimumFractionDigits: digits,
-                maximumFractionDigits: digits
-            })}%`
-            : '—';
-
-    const formatPoints = (value) => {
-        if (!Number.isFinite(Number(value))) return '—';
-        const numeric = Number(value);
-        return `${numeric > 0 ? '+' : ''}${numeric.toLocaleString('es-AR', {
-            minimumFractionDigits: 1,
-            maximumFractionDigits: 1
-        })} pts`;
-    };
 
     const getReviewTarget = () => {
         const value = Number(reviewTargetInput?.value);
@@ -109,70 +78,6 @@ export function setupPrecios(app) {
     const getReviewDropThreshold = () => {
         const value = Number(reviewDropInput?.value);
         return Number.isFinite(value) && value > 0 ? value : 5;
-    };
-
-    const parseLocalizedPrice = (value) => {
-        const raw = String(value ?? '')
-            .trim()
-            .replace(/[^0-9,.-]/g, '');
-
-        if (!raw) return NaN;
-
-        const lastComma = raw.lastIndexOf(',');
-        const lastDot = raw.lastIndexOf('.');
-
-        if (lastComma >= 0 && lastDot >= 0) {
-            const decimalSeparator = lastComma > lastDot ? ',' : '.';
-            const thousandsSeparator = decimalSeparator === ',' ? /\./g : /,/g;
-            const normalized = raw
-                .replace(thousandsSeparator, '')
-                .replace(decimalSeparator, '.');
-            return Number(normalized);
-        }
-
-        if (lastComma >= 0) {
-            const decimals = raw.length - lastComma - 1;
-            return Number(
-                decimals === 3
-                    ? raw.replace(/,/g, '')
-                    : raw.replace(',', '.')
-            );
-        }
-
-        if (lastDot >= 0) {
-            const decimals = raw.length - lastDot - 1;
-            return Number(
-                decimals === 3
-                    ? raw.replace(/\./g, '')
-                    : raw
-            );
-        }
-
-        return Number(raw);
-    };
-
-    const roundRetailPrice = (rawPrice) =>
-        calculateRoundedSalePrice(rawPrice, 0, { roundTo: 100, midpointDown: true });
-
-    const grossMarginPercent = (price, cost) => {
-        const salePrice = Number(price) || 0;
-        const unitCost = Number(cost) || 0;
-        return salePrice > 0 ? ((salePrice - unitCost) / salePrice) * 100 : null;
-    };
-
-    const targetPriceForMargin = (cost, targetMargin) => {
-        const unitCost = Number(cost) || 0;
-        const target = Number(targetMargin) || 0;
-        if (unitCost <= 0 || target <= 0 || target >= 100) return 0;
-
-        return roundRetailPrice(unitCost / (1 - target / 100));
-    };
-
-    const markupForPrice = (cost, price) => {
-        const unitCost = Number(cost) || 0;
-        const salePrice = Number(price) || 0;
-        if (unitCost <= 0 || salePrice <= 0) return 0;
-        return ((salePrice / unitCost) - 1) * 100;
     };
 
     const calculateCurrentPrice = (recipe) => {
@@ -194,28 +99,6 @@ export function setupPrecios(app) {
             markup,
             { roundTo: 100, midpointDown: true }
         );
-    };
-
-    const cargarLogoDataUrl = async () => {
-        if (logoDataUrlCache) return logoDataUrlCache;
-
-        try {
-            const response = await fetch('assets/logo.png', { cache: 'force-cache' });
-            if (!response.ok) throw new Error(`No se pudo cargar el logo: ${response.status}`);
-
-            const blob = await response.blob();
-            logoDataUrlCache = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
-                reader.onerror = reject;
-                reader.readAsDataURL(blob);
-            });
-
-            return logoDataUrlCache;
-        } catch (error) {
-            console.warn("El PDF se generará sin marca de agua:", error);
-            return null;
-        }
     };
 
     const calcularCostoUnitarioReceta = (receta) => {
@@ -800,92 +683,7 @@ export function setupPrecios(app) {
         }
     };
 
-    const generarPDF = async (titulo, porcentajeGanancia) => {
-        if (recetasConCosto.length === 0) {
-            alert("No hay recetas para generar la lista.");
-            return;
-        }
-
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF();
-        const logoDataUrl = await cargarLogoDataUrl();
-
-        if (logoDataUrl) {
-            try {
-                pdf.saveGraphicsState();
-                pdf.setGState(new pdf.GState({ opacity: 0.08 }));
-                pdf.addImage(logoDataUrl, 'PNG', 55, 90, 100, 100, 'dulce-sall-logo', 'FAST');
-                pdf.restoreGraphicsState();
-            } catch (error) {
-                console.warn("No se pudo agregar la marca de agua al PDF:", error);
-            }
-        }
-
-        pdf.setFontSize(21);
-        pdf.text(titulo, 105, 20, { align: 'center' });
-        pdf.setFontSize(10);
-        pdf.setTextColor(110, 102, 110);
-        pdf.text(
-            `Dulce Sall · Generado el ${new Date().toLocaleDateString('es-AR')}`,
-            105,
-            28,
-            { align: 'center' }
-        );
-        pdf.setTextColor(0, 0, 0);
-
-        const filas = [];
-        const porCategoria = {};
-
-        recetasConCosto.forEach((receta) => {
-            const categoria = receta.categoria || 'Sin categoría';
-            if (!porCategoria[categoria]) porCategoria[categoria] = [];
-            porCategoria[categoria].push(receta);
-        });
-
-        Object.keys(porCategoria).sort().forEach((categoria) => {
-            porCategoria[categoria]
-                .sort((a, b) => String(a.nombreTorta || '').localeCompare(String(b.nombreTorta || ''), 'es'))
-                .forEach((receta) => {
-                    const precioFinal = receta.costoCalculado * (1 + porcentajeGanancia / 100);
-
-                    filas.push([
-                        categoria,
-                        receta.nombreTorta,
-                        formatCurrency(precioFinal)
-                    ]);
-                });
-        });
-
-        pdf.autoTable({
-            head: [['Categoría', 'Producto', 'Precio por unidad']],
-            body: filas,
-            startY: 36,
-            theme: 'grid',
-            headStyles: { fillColor: [217, 86, 145] },
-            styles: { fontSize: 9, cellPadding: 3 }
-        });
-
-        pdf.save(`${titulo.replace(/\s+/g, '_')}.pdf`);
-    };
-
-    const setPdfButtonsDisabled = (disabled) => {
-        [btnPdfCosto, btnPdfMayorista, btnPdfMinorista].forEach((button) => {
-            if (button) button.disabled = disabled;
-        });
-    };
-
-    const ejecutarGeneracion = async (button, titulo, porcentaje) => {
-        const originalText = button.textContent;
-
-        try {
-            setPdfButtonsDisabled(true);
-            button.textContent = 'Generando…';
-            await generarPDF(titulo, porcentaje);
-        } finally {
-            setPdfButtonsDisabled(false);
-            button.textContent = originalText;
-        }
-    };
+    const {ejecutarGeneracion}=setupPricePdf({getRecipes:()=>recetasConCosto,btnPdfCosto,btnPdfMayorista,btnPdfMinorista});
 
     const setupEventListeners = () => {
         btnPdfCosto?.addEventListener('click', () => {

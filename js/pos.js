@@ -1,3 +1,5 @@
+import {setupPOSParking} from './pos/parking.js?v=1';
+import {normalizarTextoPOS,claveProductoPOS,obtenerCategoriaPOS,coincideBusquedaPOS} from './pos/product-search.js?v=1';
 import { 
     getFirestore, collection, onSnapshot, query, where, doc, 
     addDoc, updateDoc, Timestamp, runTransaction, getDocs, getDocFromServer, setDoc, orderBy, limit
@@ -146,7 +148,7 @@ export function setupPOS(app) {
     let topVendidosCargados = false;
     let cuentaCorrienteClienteId = null;
     let pendingCheckout = null;
-    let checkoutInProgress=false, dataUnsubs=[], parkingKey='', parked=[], parkedStorageError=false;
+    let checkoutInProgress=false, dataUnsubs=[];
     let posPreferenceLoaded=false;
     const parkedPanel=document.createElement('div');parkedPanel.className='ds-pos-smart-tools';parkedPanel.hidden=true;
     const parkBtn=document.createElement('button');parkBtn.type='button';parkBtn.className='btn-secondary';parkBtn.textContent='Poner en espera';
@@ -168,64 +170,16 @@ export function setupPOS(app) {
         finally{recoverPending.disabled=false;}
     };
     carritoContainer?.before(parkedPanel);
-    const parkingDialog=document.createElement('dialog');parkingDialog.className='ds-tools-dialog';
-    parkingDialog.innerHTML='<div class="ds-tools-head"><h2>Ventas en espera</h2><button type="button" data-close aria-label="Cerrar">×</button></div><div class="ds-tools-body"><p class="ds-tools-muted">Borradores de esta caja y dispositivo. No descuentan stock ni registran cobros.</p><div data-list class="ds-tools-results"></div></div>';
-    document.body.append(parkingDialog);parkingDialog.querySelector('[data-close]').onclick=()=>parkingDialog.close();
-    const saveParked=next=>{if(!parkingKey||parkedStorageError)return false;try{localStorage.setItem(parkingKey,JSON.stringify(next));parked=next;return true;}catch{alert('No se pudo guardar el borrador. El carrito sigue intacto.');return false;}};
-    const loadParked=()=>{
-        const next=cajaActiva?.id&&currentUser?.uid?'ds-pos-parked:'+currentUser.uid+':'+cajaActiva.id:'';
-        if(next===parkingKey)return;parkingKey=next;parked=[];parkedStorageError=false;
-        if(next)try{const raw=JSON.parse(localStorage.getItem(next)||'[]');if(!Array.isArray(raw))throw Error('invalid');parked=raw.filter(x=>x&&Array.isArray(x.items)&&typeof x.id==='string');}catch{parkedStorageError=true;console.warn('No se pudo cargar la lista de ventas en espera.');}
-    };
-    const safeToPark=()=>Boolean(cajaActiva&&currentUser&&!checkoutInProgress&&!pendingCheckout&&!modalCobro?.classList.contains('visible'));
-    const renderSmartTools=()=>{
-        loadParked();parkedPanel.hidden=!cajaActiva;recoverPending.hidden=!pendingCheckout;parkBtn.disabled=!carritoActual.length||!safeToPark()||parkedStorageError||parked.length>=20;resumeBtn.disabled=!parked.length;resumeBtn.textContent='Ventas en espera ('+parked.length+')';
-        suggestion.replaceChildren();suggestion.hidden=true;
-        if(!carritoActual.length||!safeToPark())return;
-        const coffee=p=>/\b(caf[eé]|espresso|cappuccino|latte|americano)\b/i.test(p||'');
-        const pastry=p=>/torta|porci[oó]n|pasteler[ií]a|alfajor|brownie|cheesecake|rogel|medialuna|bud[ií]n|chocotorta/i.test(p||'');
-        const hasCoffee=carritoActual.some(x=>coffee(x.nombre)),hasPastry=carritoActual.some(x=>pastry(x.nombre)||pastry(productosDisponibles.find(p=>p.id===x.id)?.categoria));
-        if(hasCoffee===hasPastry)return;
-        const suggested=productosDisponibles.find(p=>p.precioCalculado>0&&!carritoActual.some(x=>x.id===p.id)&&(hasPastry?coffee(p.nombreTorta):pastry(p.nombreTorta)||pastry(p.categoria)));
-        if(!suggested)return;
-        const label=document.createElement('span');label.textContent='Sugerencia: '+suggested.nombreTorta+' · '+formatMoneda(suggested.precioCalculado);
-        const add=document.createElement('button');add.type='button';add.textContent='+ Agregar';add.className='btn-secondary';add.onclick=()=>{if(safeToPark())agregarProductoAlCarrito(suggested,1);};
-        suggestion.append(label,add);suggestion.hidden=false;
-    };
-    const parkCurrent=()=>{
-        if(!safeToPark()||!carritoActual.length||parked.length>=20)return;
-        const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:Date.now(),items:carritoActual.map(x=>({...x})),clientId:cuentaCorrienteClienteId||null,loyaltyMemberId:loyalty.selected()};
-        if(!saveParked([...parked,record]))return;
-        loyalty.reset();carritoActual=[];cuentaCorrienteClienteId=null;renderizarCarrito();actualizarMobileBarVisibility();setMobilePOSPanel('productos');
-    };
-    const renderParking=()=>{
-        const list=parkingDialog.querySelector('[data-list]');list.replaceChildren();
-        if(!parked.length){list.textContent='No hay ventas en espera.';return;}
-        for(const draft of parked){
-            const row=document.createElement('article');row.className='ds-tools-notice';
-            const name=document.createElement('strong');name.textContent=new Date(draft.at).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' · '+draft.items.map(x=>x.cantidad+'× '+x.nombre).join(', ');
-            const amount=document.createElement('p');amount.textContent='Importe al guardar: '+formatMoneda(draft.items.reduce((s,x)=>s+Number(x.precio)*Number(x.cantidad),0));
-            const restore=document.createElement('button');restore.type='button';restore.className='btn-primary';restore.textContent='Recuperar venta';
-            restore.onclick=()=>{
-                if(!safeToPark()||carritoActual.length){alert('Finalizá o poné en espera el carrito actual antes de recuperar otro.');return;}
-                if(draft.clientId&&!currentAccount.currentById(draft.clientId)){alert('La cuenta corriente ya no está disponible. Revisá antes de recuperar.');return;}
-                const items=[];let changed=false;
-                for(const old of draft.items){
-                    const product=productosDisponibles.find(p=>p.id===old.id),whole=old.modoVenta==='entera';
-                    if(!product||!(Number(old.cantidad)>0)||!(Number(whole?product.precioTortaEnteraVigente:product.precioCalculado)>0)){alert('Uno de los productos ya no está disponible. El borrador sigue guardado.');return;}
-                    const price=Number(whole?product.precioTortaEnteraVigente:product.precioCalculado);
-                    if(price!==Number(old.precio)||Number(old.unidadesPorVenta)!==Number(product.unidadesPorVenta)||Number(old.porcionesTortaEntera)!==Number(product.porcionesTortaEntera))changed=true;
-                    items.push({...old,nombre:product.nombreTorta,precio:price,precioUnidadVenta:product.precioCalculado,precioTortaEntera:product.precioTortaEnteraVigente||null,unidadesPorVenta:product.unidadesPorVenta,porcionesTortaEntera:product.porcionesTortaEntera||null});
-                }
-                if(changed&&!confirm('Cambió un precio o presentación. ¿Recuperar con los valores vigentes?'))return;
-                if(!saveParked(parked.filter(x=>x.id!==draft.id)))return;
-                carritoActual=items;cuentaCorrienteClienteId=draft.clientId||null;void loyalty.restore(draft.loyaltyMemberId);parkingDialog.close();renderizarCarrito();actualizarMobileBarVisibility();
-            };
-            const discard=document.createElement('button');discard.type='button';discard.className='btn-secondary';discard.textContent='Descartar borrador';discard.onclick=()=>{if(confirm('¿Eliminar esta venta en espera? No afecta ventas registradas.')&&saveParked(parked.filter(x=>x.id!==draft.id))){renderParking();renderSmartTools();}};
-            row.append(name,amount);if(draft.loyaltyMemberId){const memberHint=document.createElement('small');memberHint.textContent='Miembro de fidelización vinculado';row.append(memberHint);}row.append(restore,discard);list.append(row);
-        }
-    };
-    parkBtn.onclick=parkCurrent;resumeBtn.onclick=()=>{if(safeToPark()){renderParking();parkingDialog.showModal();}};
+    const parking=setupPOSParking({state:{
+        get cajaActiva(){return cajaActiva;},get currentUser(){return currentUser;},
+        get checkoutInProgress(){return checkoutInProgress;},get pendingCheckout(){return pendingCheckout;},
+        get carritoActual(){return carritoActual;},set carritoActual(value){carritoActual=value;},
+        get cuentaCorrienteClienteId(){return cuentaCorrienteClienteId;},set cuentaCorrienteClienteId(value){cuentaCorrienteClienteId=value;},
+        get productosDisponibles(){return productosDisponibles;},get loyalty(){return loyalty;},get currentAccount(){return currentAccount;}
+    },modalCobro,parkedPanel,recoverPending,parkBtn,resumeBtn,suggestion,formatMoneda,
+        agregarProductoAlCarrito:(...args)=>agregarProductoAlCarrito(...args),renderizarCarrito:()=>renderizarCarrito(),
+        actualizarMobileBarVisibility:()=>actualizarMobileBarVisibility(),setMobilePOSPanel:(...args)=>setMobilePOSPanel(...args)});
+    const {renderSmartTools,safeToPark,parkCurrent}=parking;
 
     const ccScreen = document.getElementById('pantalla-cuenta-corriente');
     const ccBanner = document.getElementById('cc-venta-banner');
@@ -632,39 +586,7 @@ export function setupPOS(app) {
     // ==========================================
     // CARGA Y RENDERIZADO
     // ==========================================
-    const normalizarTextoPOS = (value) =>
-        String(value || '')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase()
-            .trim();
-
-    const claveProductoPOS = (prod) => {
-        if (prod?.id) return `id:${prod.id}`;
-        return `name:${normalizarTextoPOS(prod?.nombreTorta)}`;
-    };
-
     const esTopVendido = (prod) => topVendidosKeys.has(claveProductoPOS(prod));
-
-    const obtenerCategoriaPOS = (prod) =>
-        String(prod?.categoria || 'Otros').trim() || 'Otros';
-
-    const coincideBusquedaPOS = (prod, termino) => {
-        if (!termino) return true;
-
-        const aliases = Array.isArray(prod?.aliases)
-            ? prod.aliases.join(' ')
-            : String(prod?.aliases || prod?.alias || '');
-
-        const haystack = normalizarTextoPOS([
-            prod?.nombreTorta,
-            prod?.codigoBarras,
-            prod?.categoria,
-            aliases
-        ].filter(Boolean).join(' '));
-
-        return haystack.includes(termino);
-    };
 
     const renderizarFiltrosCategorias = () => {
         if (!categoryChips) return;
@@ -1541,7 +1463,7 @@ export function setupPOS(app) {
     if (btnIniciarCierre) {
         btnIniciarCierre.addEventListener('click', () => {
             if (!cajaActiva) return;
-            if(checkoutInProgress||pendingCheckout||carritoActual.length||parked.length){alert('Finalizá las ventas activas y en espera de este dispositivo antes de cerrar la caja.');return;}
+            if(checkoutInProgress||pendingCheckout||carritoActual.length||parking.hasDrafts()){alert('Finalizá las ventas activas y en espera de este dispositivo antes de cerrar la caja.');return;}
             
             if (cierreNombreCajero) {
                 cierreNombreCajero.value = cajaActiva.usuarioNombre === 'Ceci' || cajaActiva.usuarioNombre === 'Eve' ? cajaActiva.usuarioNombre : '';
@@ -1567,7 +1489,7 @@ export function setupPOS(app) {
     if (btnConfirmarCierre) {
         btnConfirmarCierre.addEventListener('click', async () => {
             if (!cajaActiva) return;
-            if(checkoutInProgress||pendingCheckout||carritoActual.length||parked.length){alert('Hay ventas sin finalizar en este dispositivo.');return;}
+            if(checkoutInProgress||pendingCheckout||carritoActual.length||parking.hasDrafts()){alert('Hay ventas sin finalizar en este dispositivo.');return;}
             const quienCierra = cierreNombreCajero.value;
             if (!quienCierra) {
                 alert("Por favor, seleccione quién cierra la caja.");

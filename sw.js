@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dulce-sall-admin-v2.61-supplier';
+const CACHE_NAME = 'dulce-sall-admin-v3.0-core-preview';
 
 const CORE_ASSETS = [
     '/',
