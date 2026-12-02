@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {requestView} from './club-web.mjs';
 import {hash} from './push-admin.mjs';
 import {Timestamp} from './firebase-rest.mjs';
 import {clubDate,clubPeriod,clubView,deductLots,clubBenefitType} from '../../../shared/club-core.mjs';
@@ -31,7 +32,9 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  if(a==='club-list'){
   const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{};
   const q=members.orderBy('__name__').limit(101),page=await (memberId(body.after)?q.startAfter(body.after):q).get();
-  return {plans:plansOf(settings),month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data())})),next:page.size>100?page.docs[99].id:null};
+  const pending=await members.where('clubRequest.status','==','pending').limit(101).get();
+  const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubRequest:requestView(d.data())}));
+  return {plans:plansOf(settings),requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubRequest:requestView(d.data())})),next:page.size>100?page.docs[99].id:null};
  }
  if(a==='club-products'){
   const q=db.collection('recetas').orderBy('__name__').limit(101),page=await (key(body.after)?q.startAfter(body.after):q).get();
@@ -44,6 +47,10 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  }
  if(!memberId(body.id))fail(400,'Cliente inválido.');
  const ref=members.doc(body.id),now=Date.now();
+ if(a==='club-dismiss-request'){
+  if(body.confirm!==true)fail(400,'Confirmá el cierre de la solicitud.');
+  return db.runTransaction(async tx=>{const m=(await tx.get(ref)).data();if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');const r=requestView(m);if(r)tx.update(ref,{clubRequest:{...m.clubRequest,status:'dismissed',closedAt:now,closedBy:uid}});return {club:clubView(m),clubRequest:null};});
+ }
  if(a==='club-history'){
   const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
   const s=await ledger(db,prod).where('memberId','==',body.id).limit(101).get();
@@ -63,7 +70,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
    // Se conserva la misma configuración durante toda la vigencia; nuevos socios reciben la última versión.
    const startAt=active?previous.startAt:now,endAt=(active?previous.endAt:now)+30*86400000;
    const c={status:'active',planId:p.id,planName:active?previous.planName:p.name,startAt,endAt,benefits:active?previous.benefits:p.benefits,usage:previous?.usage||{},updatedAt:now};
-   tx.set(ref,{club:c},{merge:true});tx.set(log,{origin,memberId:body.id,type:'payment',planId:p.id,amountCents:p.priceCents,method:body.method,at:now,uid,startAt,endAt});
+   tx.update(ref,{club:c,...(requestView(m)?.planId===p.id?{clubRequest:{...m.clubRequest,status:'fulfilled',closedAt:now,closedBy:uid}}:{})});tx.set(log,{origin,memberId:body.id,type:'payment',planId:p.id,amountCents:p.priceCents,method:body.method,at:now,uid,startAt,endAt});
    tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+p.priceCents,payments:(stats.payments||0)+1},{merge:true});
    return {club:clubView({...m,club:c},now)};
   });
