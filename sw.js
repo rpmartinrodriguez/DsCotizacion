@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dulce-sall-admin-v2.61-supplier';
+const CACHE_NAME = 'dulce-sall-admin-v2.62-club-web';
 
 const CORE_ASSETS = [
     '/',
@@ -63,6 +63,7 @@ self.addEventListener('fetch', (event) => {
     // actualizan en segundo plano. JS y páginas siguen siendo network-first
     // para no ejecutar lógica de caja o reglas financieras desactualizadas.
     const pathname = new URL(request.url).pathname;
+    if(pathname.startsWith('/.netlify/functions/'))return;
     if (/\.(?:css|png|jpe?g|webp|svg|ico|woff2?)$/i.test(pathname)) {
         const refresh = fetch(request).then(async response => {
             if (shouldCacheResponse(response)) {
