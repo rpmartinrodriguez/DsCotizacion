@@ -673,7 +673,26 @@ exports.handler = async (event) => {
 
 exports.detectSupplierPrice = async (supplierUrl) => {
     const page = await fetchSupplierPage(supplierUrl, 15000);
-    const detected = extractPrice(page.text);
+    // Automatic writes need an unambiguous price and must not use explicitly unavailable products.
+    const html=page.text;
+    if (/"availability"\s*:\s*"[^"]*(?:OutOfStock|SoldOut|Discontinued|PreOrder|BackOrder)"/i.test(html) ||
+        /class=["'][^"']*\bstock\s+out-of-stock\b/i.test(html)) throw new Error("El proveedor informa que el producto no está disponible.");
+    for (const match of html.matchAll(/"priceCurrency"\s*:\s*"([^"]+)"/gi)) {
+      if(match[1].toUpperCase()!=="ARS") throw new Error("Moneda de proveedor distinta de ARS.");
+    }
+    for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+      const attrs=parseTagAttributes(tag[0]), key=String(attrs.property||attrs.name||attrs.itemprop||"").toLowerCase();
+      if (["product:price:currency","og:price:currency","pricecurrency"].includes(key) && attrs.content && attrs.content.toUpperCase()!=="ARS") throw new Error("Moneda de proveedor distinta de ARS.");
+      if (["product:availability","og:availability","availability"].includes(key) && /out.of.stock|sold.out|discontinued|pre.order|back.order/i.test(attrs.content||"")) throw new Error("El proveedor informa que el producto no está disponible.");
+    }
+    const groups=[extractJsonLdCandidates(html),extractMetaCandidates(html),extractWooCommerceCandidates(html),extractDataPriceCandidates(html),extractVisiblePriceCandidates(html)];
+    let detected=null;
+    for(const group of groups){
+      const valid=group.filter(item=>Number.isFinite(item.price)&&item.price>0&&item.price<1e9);
+      if(!valid.length)continue;
+      if(new Set(valid.map(item=>Math.round(item.price*100))).size!==1)throw new Error("El proveedor muestra varios precios; no se aplicó un costo ambiguo.");
+      detected=valid[0];break;
+    }
     if (!detected) throw new Error("No pude identificar el precio automáticamente.");
     const title = extractTitle(page.text);
     const packageInfo = extractPackageInfo(title, page.finalUrl);
