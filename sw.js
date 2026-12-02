@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dulce-sall-admin-v2.59-club';
+const CACHE_NAME = 'dulce-sall-admin-v2.60-fidelizacion';
 
 const CORE_ASSETS = [
     '/',

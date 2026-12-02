@@ -288,7 +288,8 @@ export default async function(request,context){
   }
   if(action==='counter-qr'){
    const url=origin+'/mi-tarjeta.html';
-   return json(200,{ok:true,url,qr:await QRCode.toDataURL(url,{width:600,margin:4,errorCorrectionLevel:'M'})});
+   const code=QRCode.create(url,{errorCorrectionLevel:'M'}),size=code.modules.size,matrix=Array.from({length:size},(_,r)=>Array.from({length:size},(_,c)=>code.modules.get(r,c)?'1':'0').join(''));
+   return json(200,{ok:true,url,production:prod,matrix,qr:await QRCode.toDataURL(url,{width:600,margin:4,errorCorrectionLevel:'M'})});
   }
   if(action==='lookup'){
    const value=clean(body.value,100),dni=dniOf(value);
