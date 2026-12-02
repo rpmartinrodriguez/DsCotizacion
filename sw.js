@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dulce-sall-admin-v2.58-supplier';
+const CACHE_NAME = 'dulce-sall-admin-v2.61-supplier';
 
 const CORE_ASSETS = [
     '/',
@@ -8,7 +8,7 @@ const CORE_ASSETS = [
     '/css/style.css',
     '/css/app-v2.css',
     '/js/menu.js',
-    '/js/navigation-feedback.js?v=1',
+    '/js/navigation-feedback.js?v=2',
     '/css/topnav.css?v=6',
     '/js/home.js',
     '/js/productos.js',
@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     // Versioned decorative bootstrap only; financial modules remain network-first.
-    if(pathname==='/js/navigation-feedback.js'&&new URL(request.url).search==='?v=1'){
+    if(pathname==='/js/navigation-feedback.js'&&['?v=1','?v=2'].includes(new URL(request.url).search)){
         event.respondWith(caches.match(request).then(cached=>cached||fetch(request)));return;
     }
     if (request.mode === 'navigate') {

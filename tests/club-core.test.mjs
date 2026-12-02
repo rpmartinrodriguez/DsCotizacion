@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {clubDate,clubPeriod,clubView,deductLots} from '../shared/club-core.mjs';
+const now=Date.parse('2026-12-01T15:00:00Z'),m={state:'registered',club:{status:'active',planName:'Classic',startAt:now-10000,endAt:now+86400000,benefits:[{id:'coffee',label:'Café',frequency:'day',limit:1}],usage:{coffee:{period:'2026-12-01',count:1}}}};
+test('local time and quota',()=>{assert.equal(clubDate(Date.parse('2026-12-01T02:59:00Z')),'2026-11-30');assert.equal(clubPeriod('week',now),'2026-11-30');assert.equal(clubView(m,now).benefits[0].remaining,0);assert.equal(clubView({...m,club:{...m.club,endAt:now+86400000*2}},now+86400000).benefits[0].remaining,1);assert.equal(clubView(m,now+86400000).status,'expired');});
+test('deduct first expiration lots',()=>assert.deepEqual(deductLots([{fechaVto:'2027-02-01',cantidad:5},{fechaVto:'2027-01-01',cantidad:2}],3),[{fechaVto:'2027-02-01',cantidad:4}]));
+
+test('commercial conditions do not create redeemable stock quotas',()=>{const x={...m,club:{...m.club,benefits:[{id:'promo',type:'promotion',label:'Promociones exclusivas',conditions:'Sólo socios'}]}};const benefit=clubView(x,now).benefits[0];assert.equal(benefit.type,'promotion');assert.equal(benefit.conditions,'Sólo socios');assert.equal(benefit.remaining,undefined);assert.equal(benefit.available,true);});
