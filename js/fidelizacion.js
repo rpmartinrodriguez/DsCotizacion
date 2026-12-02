@@ -1,10 +1,12 @@
+import {setupLoyaltyWorkspace} from './loyalty-workspace.js?v=1';
+import {posterBlob,downloadPoster,openPoster} from './loyalty-poster.js?v=1';
 import {setupClub} from './club.js?v=3';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
 let appleReady=false;
-let rows=[],next=null,invite='',selected=null,ready=false,detail=null;
+let qrData=null,rows=[],next=null,invite='',selected=null,ready=false,detail=null;
 let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true,rewardPercent:0,rewardCategories:''},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
 async function api(action,fields={}){
@@ -18,11 +20,11 @@ function render(){
  const q=$('search').value.toLowerCase();$('members').replaceChildren();
  for(const m of rows.filter(m=>[m.name,m.email,m.phone,m.card,m.dni].join(' ').toLowerCase().includes(q))){
   const el=node('article','');el.className='loyal-panel loyal-client-card';
-  const heading=node('div','');heading.className='loyal-client-heading';heading.append(node('h3',m.name||'Invitación pendiente'));const indicator=node('span',m.state==='registered'?'Activo':'Pendiente');indicator.className='loyal-client-state'+(m.state==='registered'?' is-active':'');heading.append(indicator);el.append(heading,node('p',m.dni?'DNI: '+m.dni:'DNI pendiente'),node('p',[m.email,m.phone].filter(Boolean).join(' · ')),node('p',m.birthdate?'Nacimiento: '+m.birthdate.split('-').reverse().join('/')+' · Recordatorio '+(m.birthdayReminder?'activo':'inactivo'):'Sin fecha de nacimiento'),node('p',m.state==='registered'?(m.consent?'Promociones autorizadas':'Sin autorización comercial'):'Sin registrar'),node('p','Google: '+(m.googleSaved?'Guardada (última consulta)':m.googleIssued?'Emitida, sin guardar o sin confirmar':'Sin confirmar')),node('p',m.lastPushStatus?'Último envío: '+m.lastPushStatus:'Sin envíos'));
-  if(m.state==='registered'){const balance=node('p',(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras');balance.className='loyal-client-balance';el.append(balance,node('p',m.dni?'DNI: '+m.dni:'Sin DNI'));const manage=node('button','Gestionar');manage.onclick=()=>run(manage,()=>openDetail(m));el.append(manage);}
+  const heading=node('div','');heading.className='loyal-client-heading';heading.append(node('h3',m.name||'Invitación pendiente'));const indicator=node('span',m.state==='registered'?'Activo':'Pendiente');indicator.className='loyal-client-state'+(m.state==='registered'?' is-active':'');heading.append(indicator);const contact=node('div','');contact.className='lw-client-contact';contact.append(node('p',m.dni?'DNI: '+m.dni:'DNI pendiente'),node('p',[m.email,m.phone].filter(Boolean).join(' · ')));const info=document.createElement('details'),infoTitle=node('summary','Más información');info.append(infoTitle,node('p',m.birthdate?'Nacimiento: '+m.birthdate.split('-').reverse().join('/')+' · Recordatorio '+(m.birthdayReminder?'activo':'inactivo'):'Sin fecha de nacimiento'),node('p',m.state==='registered'?(m.consent?'Promociones autorizadas':'Sin autorización comercial'):'Sin registrar'),node('p','Google: '+(m.googleSaved?'Guardada (última consulta)':m.googleIssued?'Emitida, sin guardar o sin confirmar':'Sin confirmar')),node('p',m.lastPushStatus?'Último envío: '+m.lastPushStatus:'Sin envíos'));el.append(heading,contact,info);
+  if(m.state==='registered'){const balance=node('p',(m.stamps||0)+' / '+program.goal+' sellos · '+(m.purchaseCount||0)+' compras');balance.className='loyal-client-balance';el.append(balance);const manage=node('button','Gestionar');manage.onclick=()=>run(manage,()=>openDetail(m));el.append(manage);}
   if(m.state==='registered'&&ready){
-   const refresh=node('button','Consultar Wallet');refresh.onclick=()=>run(refresh,async()=>{const s=await api('refresh-google',{id:m.id});m.googleSaved=s.saved;m.googleIssued=s.issued;render();renderTargets();status(s.issued?'Wallet '+(s.saved?'guardada':'no guardada')+' · Código visible: '+(s.visibleCode?'sí, sincronizá':'no')+' · Cercanía: '+s.classLocations+' ubicación(es) en clase / '+s.objectLocations+' en pase · '+(s.reviewStatus||'sin estado'):'No hay pase emitido.');});el.append(refresh);
-   if(program.promotions&&m.consent){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · DNI '+(m.dni||'pendiente');$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};el.append(send);}
+   const refresh=node('button','Consultar Wallet');refresh.onclick=()=>run(refresh,async()=>{const s=await api('refresh-google',{id:m.id});m.googleSaved=s.saved;m.googleIssued=s.issued;render();renderTargets();status(s.issued?'Wallet '+(s.saved?'guardada':'no guardada')+' · Código visible: '+(s.visibleCode?'sí, sincronizá':'no')+' · Cercanía: '+s.classLocations+' ubicación(es) en clase / '+s.objectLocations+' en pase · '+(s.reviewStatus||'sin estado'):'No hay pase emitido.');});refresh.classList.add('lw-secondary');el.append(refresh);
+   if(program.promotions&&m.consent){const send=node('button','Preparar push');send.onclick=()=>{selected=m;$('recipient').textContent=m.name+' · DNI '+(m.dni||'pendiente');$('form').reset();switchTab('push');$('send').hidden=false;$('send').scrollIntoView({behavior:'smooth'});};send.classList.add('lw-secondary');el.append(send);}
   }
   $('members').append(el);
  }
@@ -35,7 +37,7 @@ $('birthday-test').onclick=()=>run($('birthday-test'),async()=>{const d=await ap
 $('search').oninput=render;
 $('reload').onclick=()=>run($('reload'),()=>load());
 $('next').onclick=()=>run($('next'),()=>load(true));
-async function loadQR(){const d=await api('counter-qr');invite=d.url;$('qr').src=d.qr;$('invitation').hidden=false;qrLoaded=true;$('qr-note').textContent='QR permanente · listo para imprimir';}
+async function loadQR(){const d=await api('counter-qr');invite=d.url;qrData={matrix:d.matrix,url:d.url,production:d.production===true};$('qr').src=d.qr;$('qr-environment').textContent=qrData.production?'QR definitivo de producción. No vence.':'QR de prueba: el PDF estará marcado como prueba. No usar en el local.';$('invitation').hidden=false;qrLoaded=true;$('qr-note').textContent='QR permanente · listo para imprimir';}
 $('invite').onclick=()=>run($('invite'),loadQR);
 $('copy').onclick=()=>run($('copy'),async()=>{await navigator.clipboard.writeText(invite);status('Enlace copiado.');});
 $('cancel').onclick=()=>{$('send').hidden=true;selected=null;};
@@ -71,7 +73,7 @@ $('purchase-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=de
 $('edit-form').onsubmit=e=>{e.preventDefault();if(!detail)return;const id=detail.id;run(e.submitter||$('edit-form').querySelector('button'),async()=>{const d=await api('edit-member',{id,name:$('edit-name').value,phone:$('edit-phone').value,dni:$('edit-dni').value,birthdate:$('edit-birthdate').value,birthdayReminder:$('edit-birthday').checked,consent:$('edit-consent').checked});if(detail?.id!==id)return;setDetail(d.member);await loadBirthdays();detailStatus(walletMessage(d.wallet,'Datos guardados.'));});};
 $('history-reload').onclick=()=>run($('history-reload'),historyList);
 $('sync').onclick=()=>run($('sync'),async()=>{if(!detail)return;const d=await api('sync-wallet',{id:detail.id});detailStatus((d.wallet==='updated'?'Google Wallet actualizado.':d.wallet==='pending'?'Google Wallet: '+(d.detail||'actualización no confirmada.'):'Google Wallet no emitida.')+' '+appleMessage(d.apple));});
-$('download').onclick=()=>{if(!invite)return;const a=document.createElement('a');a.href=$('qr').src;a.download='dulce-sall-qr-registro.png';a.click();};
+$('download').onclick=()=>run($('download'),async()=>{if(!qrData)throw Error('Cargá primero el QR de registro.');const format=$('poster-format').value;downloadPoster(await posterBlob(qrData,format),'dulce-sall-registro-'+format+(qrData.production?'':'-prueba')+'.pdf');$('qr-note').textContent='PDF preparado para descargar.';});
 
 
 async function walletSetup(button,action){
@@ -92,16 +94,18 @@ $('wallet-create').onclick=()=>{if(confirm(location.hostname==='dulce-app.netlif
 const adminRoot=$('admin');
 const walletPanel=$('config').closest('section'),birthPanel=$('birthdays').closest('section'),purchasePanel=$('lookup').closest('section'),clientPanel=$('members').closest('section');
 const qrPanel=node('section','');qrPanel.className='loyal-panel loyal-fixed-qr';const qrTitle=node('h2','Registro · QR del mostrador');qrPanel.append(qrTitle);const qrNote=node('p','Cargando QR permanente…');qrNote.id='loyal-qr-note';qrNote.className='loyal-muted';qrPanel.append(qrNote,$('invitation'),$('invite'));
-adminRoot.insertBefore(qrPanel,adminRoot.querySelector('.loyal-tabs'));
+const qrShortcut=node('button','QR de registro y cartel PDF');qrShortcut.type='button';qrShortcut.className='loyal-qr-shortcut';qrShortcut.onclick=()=>switchTab('qr');$('overview').append(qrShortcut);
 walletPanel.classList.add('loyal-wallet-panel');birthPanel.classList.add('loyal-birthday-panel');purchasePanel.classList.add('loyal-purchase-panel');clientPanel.classList.add('loyal-clients-panel');
 const club=setupClub(api,$('club'));
-const panes={club:[$('club')],summary:[$('overview'),birthPanel],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('location')],push:[$('push-center'),$('send')],settings:[$('settings')]};
+const panes={club:[$('club')],summary:[$('overview'),birthPanel],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('location')],qr:[qrPanel],push:[$('push-center'),$('send')],settings:[$('settings')]};
 for(const [name,sections] of Object.entries(panes)){const div=node('div','');div.className='loyal-pane';div.dataset.loyalPane=name;for(const s of sections)div.append(s);adminRoot.append(div);}
+const workspace=setupLoyaltyWorkspace(adminRoot,panes,name=>switchTab(name));
 function switchTab(name){
- if(!panes[name])name='summary';tab=name;
+ if(!panes[name])name='summary';tab=name;workspace.select(name);
  for(const p of adminRoot.querySelectorAll('[data-loyal-pane]'))p.hidden=p.dataset.loyalPane!==name;
  for(const b of adminRoot.querySelectorAll('[data-loyal-tab]')){b.classList.toggle('active',b.dataset.loyalTab===name);b.setAttribute('aria-pressed',String(b.dataset.loyalTab===name));}
  if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
+ if(name==='qr'&&!qrLoaded)loadQR().catch(e=>{$('qr-note').textContent=e.message;});
  if(name==='settings')drawPreview();
  if(name==='club')club.load();
  if(name==='clients'&&!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});
@@ -123,7 +127,7 @@ $('program-form').oninput=drawPreview;
 $('program-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('program-form').querySelector('button'),async()=>{const d=await api('program-save',{program:readProgram()});program=d.program;fillProgram();if(detail)setDetail(detail);else render();renderTargets();$('program-status').textContent='Ajustes guardados. Los pases ya emitidos se actualizan al sincronizar cada cliente o registrar su próxima compra.';});};
 function updateEarned(){const a=Number($('amount').value);const n=a<=0||a<program.minimum?0:program.mode==='amount'?Math.min(1000,Math.floor(Math.round(a*100)/Math.round(program.perAmount*100))):1;$('earned').textContent='Sellos de esta compra: '+n;}
 $('amount').oninput=updateEarned;
-$('print').onclick=()=>{if(qrLoaded){document.body.classList.add('loyal-print');window.print();document.body.classList.remove('loyal-print');}};
+$('print').onclick=()=>{if(!qrData)return;const win=window.open('about:blank','_blank');if(win)try{win.opener=null;win.document.title='Preparando cartel Dulce Sall';win.document.body.textContent='Preparando PDF…';}catch{}run($('print'),async()=>{try{const format=$('poster-format').value,blob=await posterBlob(qrData,format);if(!openPoster(blob,win)){downloadPoster(blob,'dulce-sall-registro-'+format+(qrData.production?'':'-prueba')+'.pdf');$('qr-note').textContent='El navegador bloqueó la ventana. Abrí el PDF descargado para imprimir.';}else $('qr-note').textContent='PDF abierto. Usá Imprimir en el visor del navegador.';}catch(e){win?.close();throw e;}});};
 $('wallet-style').onclick=()=>{if(confirm('¿Actualizar el diseño de la plantilla de este entorno? Google puede volver a revisarla. No se cambia el identificador.'))void walletSetup($('wallet-style'),'wallet-style');};
 
 let pushSelected=new Set(),pushAll=false,pushExcluded=new Set(),pushHistoryLoaded=false,locationsLoaded=false,campaignBusy=false;
@@ -199,7 +203,7 @@ async function loadMarketing(){
  if(!d.items.length)list.append(node('p','Todavía no hay campañas.'));
  for(const c of d.items){const row=node('article','');row.className='loyal-history-item';row.append(node('strong',c.title+' · '+(c.kind==='coupon'?'Cupón':'Promoción')),node('p',c.message),node('small',(c.cancelled?'Cancelada · ':'')+marketingDate(c.dueAt)+' · '+(c.expanded===false?'Preparando audiencia · ':'')+c.total+' destinatarios identificados'+(c.expiresAt?' · vence '+marketingDate(c.expiresAt):'')));
  const detail=node('div',''),btn=node('button','Ver destinatarios y estado');btn.type='button';btn.onclick=()=>run(btn,async()=>{detail.replaceChildren();let cursor=null;const counts={};let seen=0;const summary=node('strong','');detail.append(summary);const more=node('button','Ver más destinatarios');more.type='button';const loadPage=async()=>{const r=await api('marketing-detail',{id:c.id,after:cursor});for(const i of r.items){counts[i.status]=(counts[i.status]||0)+1;seen++;detail.insertBefore(node('p',i.name+' · '+(marketingLabels[i.status]||i.status)+' · '+(i.detail||'')),more);}cursor=r.next;summary.textContent=seen+' de '+r.total+' identificados'+(r.expanded?'':' (preparando audiencia)')+' · '+Object.entries(counts).map(([k,v])=>(marketingLabels[k]||k)+': '+v).join(' · ');more.hidden=!cursor;};more.onclick=()=>run(more,loadPage);detail.append(more);await loadPage();});row.append(btn);
- if(!c.cancelled){const cancel=node('button','Cancelar pendientes');cancel.type='button';cancel.onclick=()=>run(cancel,async()=>{if(!confirm('¿Cancelar envíos todavía no iniciados? No se retiran cupones ya emitidos.'))return;await api('marketing-cancel',{id:c.id,confirm:true});await loadMarketing();});row.append(cancel);}row.append(detail);list.append(row);}
+ if(!c.cancelled){const cancel=node('button','Cancelar pendientes');cancel.type='button';cancel.onclick=()=>run(cancel,async()=>{if(!confirm('¿Cancelar envíos todavía no iniciados? No se retiran cupones ya emitidos.'))return;await api('marketing-cancel',{id:c.id,confirm:true});await loadMarketing();});cancel.classList.add('loyal-danger');row.append(cancel);}row.append(detail);list.append(row);}
  if(d.limited)list.append(node('small','Listado limitado a 200 campañas.'));
 }
 $('marketing-reload').onclick=()=>run($('marketing-reload'),loadMarketing);

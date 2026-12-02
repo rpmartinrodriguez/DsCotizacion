@@ -1,0 +1,191 @@
+/* Only the administrative workspace; public passes keep their own styling. */
+body.ds-loyalty{background:#f8f7f8;--loyal-line:#e6dfe4;--loyal-ink:#332b31;--loyal-muted:#6d6269}
+.ds-loyalty .loyal-wrap{max-width:1220px;padding:clamp(12px,2vw,24px);gap:14px}
+.ds-loyalty .loyal-wrap .ds-content-head{border:0;padding:2px 0 4px}
+.ds-loyalty .loyal-wrap .ds-content-head h1{font-size:clamp(1.45rem,3vw,1.9rem);letter-spacing:-.025em;margin:4px 0}
+.ds-loyalty #loyal-admin:not([hidden]){gap:16px}
+.ds-loyalty .loyal-tabs{background:#f8f7f8;gap:4px;padding:6px 0 8px;border-bottom:1px solid #e6dfe4}
+.ds-loyalty .loyal-tabs button{font-size:.84rem;padding:9px 12px;border-radius:7px;color:#68515f}
+.ds-loyalty .loyal-tabs button:not(.active){background:transparent;border-color:transparent;box-shadow:none}
+.ds-loyalty .loyal-tabs button:not(.active):hover{background:#f0e9ed}
+.ds-loyalty .loyal-tabs button.active{background:#f4e4ed;color:#8e2c59;border:1px solid #e9d0df;box-shadow:none}
+.ds-loyalty .loyal-pane{gap:14px}
+.ds-loyalty .loyal-pane>.loyal-panel,.ds-loyalty .loyal-fixed-qr{border:1px solid #e6dfe4;border-top:1px solid #e6dfe4;border-radius:12px;background:white;box-shadow:0 2px 7px #33252e06;padding:clamp(14px,2vw,22px)}
+.ds-loyalty .loyal-pane>.loyal-panel>h2{font-size:1.08rem;font-weight:700;color:#45313d;border-bottom:1px solid #eee8ec;padding-bottom:10px;margin-bottom:12px}
+.ds-loyalty .loyal-panel h3{font-size:.96rem;color:#4c3442}
+.ds-loyalty .loyal-panel button{min-height:36px;border-radius:7px;padding:8px 12px;font-size:.82rem;box-shadow:none}
+.ds-loyalty .loyal-panel label{font-size:.82rem;margin:8px 0}
+.ds-loyalty .loyal-panel input:not([type=checkbox]),.ds-loyalty .loyal-panel textarea,.ds-loyalty .loyal-panel select{border-color:#ddd4da;border-radius:7px}
+.ds-loyalty .loyal-subsection,.ds-loyalty .loyal-wallet-setup,.ds-loyalty .loyal-apple-panel,.ds-loyalty .loyal-bulk-sync,.ds-loyalty .loyal-confirm-section{background:#fff;border:1px solid #e6dfe4;border-radius:10px;box-shadow:none;padding:14px;margin:10px 0}
+.ds-loyalty .loyal-subsection>h3,.ds-loyalty .loyal-section-heading{border-color:#eee8ec;color:#4c3442}
+.ds-loyalty .loyal-platform-icon{background:#f4e9ef;color:#8d315c;width:32px;height:32px;font-size:.95rem}
+.ds-loyalty #loyal-config,.ds-loyalty .loyal-panel [role=status]:not(:empty){background:#f8f6f7;border:1px solid #e8e0e5;color:#604a57;font-weight:500;font-size:.8rem;padding:9px 10px}
+.ds-loyalty .loyal-kpis>div{background:#fff;border:1px solid #e9e1e6;border-radius:9px;padding:14px;box-shadow:none}
+.ds-loyalty .loyal-kpis strong{font-size:1.5rem;color:#78324f;font-variant-numeric:tabular-nums}
+.ds-loyalty .loyal-kpis span{font-size:.76rem}
+.ds-loyalty .loyal-grid{gap:12px}
+.ds-loyalty .loyal-client-card{border:1px solid #e6dfe4;box-shadow:none;border-radius:10px;background:#fff;padding:12px;font-size:.82rem}
+.ds-loyalty .loyal-client-heading{border-color:#eee8ec}
+.ds-loyalty .loyal-client-card p{margin:4px 0}
+.ds-loyalty .loyal-client-balance{border:0;border-radius:6px;background:#f7f0f4;padding:8px;font-weight:650}
+.ds-loyalty .loyal-client-card button:not(:first-of-type){background:white;color:#78324f;border-color:#e0d3db}
+.ds-loyalty #loyal-detail details,.ds-loyalty #loyal-detail details[open],.ds-loyalty #loyal-location details,.ds-loyalty .loyal-wallet-setup details,.ds-loyalty .loyal-bulk-sync details{background:#fff;border:1px solid #e6dfe4;border-radius:8px}
+.ds-loyalty .loyal-history-item:not(.latest){background:white;border:0;border-bottom:1px solid #eee8ec;border-radius:0;margin:0;padding:11px 0}
+.ds-loyalty .loyal-notice-preview{border:1px solid #e6dfe4;border-radius:9px}
+.ds-loyalty .loyal-target-list{border-color:#e6dfe4;border-radius:8px}
+.ds-loyalty .club-hero{background:white;color:#45313d;border:1px solid #e6dfe4;padding:16px;border-radius:10px}
+.ds-loyalty .club-hero small{color:#a53569}
+.ds-loyalty .club-plan,.ds-loyalty .club-editor{background:white;border:1px solid #e6dfe4;border-radius:10px}
+.ds-loyalty .club-template-preview{background:#fcf7fa}
+.ds-loyalty .loyal-qr-shortcut{margin-top:12px;background:#fff;color:#8e2c59;border-color:#e3cbd8}
+.ds-loyalty .loyal-fixed-qr .loyal-invitation{background:#fff;border:0;padding:0;gap:24px;align-items:center;margin:12px 0}
+.ds-loyalty .loyal-fixed-qr .loyal-qr-frame{width:220px;height:220px;border:1px solid #e6dfe4;border-radius:10px;padding:10px}
+.ds-loyalty .loyal-fixed-qr img.loyal-qr{width:196px!important;height:196px!important;max-width:196px!important;max-height:196px!important}
+.ds-loyalty .loyal-qr-actions button:not(:first-child){background:#fff;color:#78324f;border-color:#e0d3db}
+.ds-loyalty .loyal-qr-actions{gap:8px}
+.ds-loyalty .loyal-invite-info label{max-width:270px}
+@media(max-width:600px){.ds-loyalty .loyal-tabs button{font-size:.78rem;padding:8px 10px}.ds-loyalty .loyal-fixed-qr .loyal-invitation{justify-content:center;gap:12px}.ds-loyalty .loyal-invite-info{flex-basis:100%}.ds-loyalty .loyal-qr-actions button{flex:1 1 140px}.ds-loyalty .loyal-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ds-loyalty .loyal-kpis>div{padding:10px}}
+
+/* Workspace navigation and action hierarchy; scoped to loyalty admin. */
+.ds-loyalty #loyal-admin:not([hidden]){display:grid;grid-template-columns:208px minmax(0,1fr);align-items:start;gap:18px}
+.ds-loyalty .lw-sidebar{position:sticky;top:calc(var(--ds-topnav-height,72px) + 12px);min-width:0}
+.ds-loyalty .loyal-tabs{position:static;display:grid;overflow:visible;gap:10px;padding:12px;background:white;border:1px solid #e6dfe4;border-radius:12px;box-shadow:0 2px 7px #33252e06}
+.ds-loyalty .lw-nav-caption{padding:5px 8px 0;color:#78324f;font-size:.68rem;font-weight:750;letter-spacing:.085em}
+.ds-loyalty .lw-nav-group{display:grid;gap:3px}
+.ds-loyalty .lw-nav-group+.lw-nav-group{border-top:1px solid #eee8ec;padding-top:9px}
+.ds-loyalty .lw-nav-label{padding:3px 8px;color:#756772;font-size:.69rem;font-weight:650}
+.ds-loyalty .loyal-tabs button{display:flex;align-items:center;gap:9px;white-space:normal;text-align:left;min-height:42px;width:100%;padding:8px;border:1px solid transparent;font-size:.82rem;line-height:1.2}
+.ds-loyalty .loyal-tabs button span{flex:1;min-width:0}
+.ds-loyalty .lw-icon{width:18px;height:18px;flex:0 0 18px;vertical-align:middle}
+.ds-loyalty .loyal-tabs button .lw-icon:last-child{width:12px;height:12px;flex-basis:12px;opacity:0}
+.ds-loyalty .loyal-tabs button.active{background:#f6e6ef;border-color:#edd7e3;box-shadow:inset 3px 0 #a53569;color:#81234e}
+.ds-loyalty .loyal-tabs button.active .lw-icon:last-child{opacity:1}
+.ds-loyalty .lw-mobile-nav{display:none}
+.ds-loyalty .loyal-pane{grid-column:2;min-width:0;gap:12px}
+.ds-loyalty .lw-pane-head{display:flex;align-items:center;gap:12px;padding:4px 0 6px;min-width:0}
+.ds-loyalty .lw-pane-icon{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;background:#f2e3eb;color:#a53569;border-radius:10px}
+.ds-loyalty .lw-pane-icon .lw-icon{width:23px;height:23px}
+.ds-loyalty .lw-pane-head h2{margin:2px 0;font-size:1.25rem;letter-spacing:-.015em;color:#45313d;line-height:1.2}
+.ds-loyalty .lw-breadcrumb{margin:0;color:#806c78;font-size:.72rem}
+.ds-loyalty .lw-pane-description{margin:4px 0 0;color:#6d6269;font-size:.82rem;line-height:1.4}
+.ds-loyalty .lw-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.ds-loyalty .loyal-panel button.lw-quick-action{display:flex;align-items:center;text-align:left;gap:10px;background:white;border:1px solid #e6dfe4;color:#78324f;min-height:62px;padding:11px;border-radius:9px;margin:0}
+.ds-loyalty .loyal-panel button.lw-quick-action:hover{background:#fcf5f9;color:#78324f;border-color:#cfa3b9}
+.ds-loyalty .lw-quick-action .lw-icon:first-child{width:21px;height:21px;flex-basis:21px;color:#a53569}
+.ds-loyalty .lw-quick-action .lw-icon:last-child{width:13px;height:13px;flex-basis:13px;color:#a53569}
+.ds-loyalty .lw-quick-text{display:grid;gap:4px;flex:1;min-width:0}
+.ds-loyalty .lw-quick-text small{font-size:.72rem;color:#74666f;font-weight:400}
+.ds-loyalty .loyal-panel button{min-height:38px;font-weight:650;transition:background .12s,border-color .12s}
+.ds-loyalty .loyal-panel button .lw-icon{width:16px;height:16px;margin-right:6px;vertical-align:-3px}
+.ds-loyalty .loyal-panel button.lw-quick-action .lw-icon{margin:0;vertical-align:middle}
+.ds-loyalty .loyal-panel :is(button.lw-secondary,button[type=button]:not(.loyal-danger),button[id]):not(:is(#loyal-download,#loyal-wallet-bulk-start,#loyal-wallet-bulk-resume,#loyal-campaign-submit,#loyal-marketing-create,#loyal-push-select,[data-club="new-plan"],[data-club="member-activate"],.lw-quick-action)){background:#fff;color:#78324f;border-color:#ddd0d8}
+.ds-loyalty .loyal-panel :is(button.lw-secondary,button[type=button]:not(.loyal-danger),button[id]):not(:is(#loyal-download,#loyal-wallet-bulk-start,#loyal-wallet-bulk-resume,#loyal-campaign-submit,#loyal-marketing-create,#loyal-push-select,[data-club="new-plan"],[data-club="member-activate"],.lw-quick-action)):hover:not(:disabled){background:#f7edf3;color:#78324f;border-color:#cda4ba}
+.ds-loyalty .loyal-panel :is(button.loyal-danger,[data-club="member-cancel"]){background:white!important;color:#9c264f!important;border:1px solid #e1b9c9!important}
+.ds-loyalty .loyal-panel :is(button.loyal-danger,[data-club="member-cancel"]):hover{background:#fdf1f5!important}
+.ds-loyalty .lw-client-contact p:empty{display:none}
+.ds-loyalty .loyal-client-card details{margin:7px 0;border:0;border-top:1px solid #eee8ec;padding:7px 0 0}
+.ds-loyalty .loyal-client-card details summary{font-size:.76rem;color:#756471}
+.ds-loyalty .loyal-client-card details p{font-size:.76rem;color:#665762}
+.ds-loyalty .loyal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.ds-loyalty .lw-fold{background:white;border:1px solid #e6dfe4;border-radius:10px;margin:9px 0;padding:0;min-width:0}
+.ds-loyalty .lw-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;padding:13px;cursor:pointer}
+.ds-loyalty .lw-fold>summary::-webkit-details-marker{display:none}
+.ds-loyalty .lw-fold>summary:focus-visible{outline:2px solid #a53569;outline-offset:2px;border-radius:8px}
+.ds-loyalty .lw-fold-text{display:grid;gap:4px;min-width:0}
+.ds-loyalty .lw-fold-text strong{font-size:.88rem;color:#45313d}
+.ds-loyalty .lw-fold-text small{font-size:.76rem;color:#6d6269;font-weight:400;line-height:1.35}
+.ds-loyalty .lw-fold>summary .lw-icon{color:#a53569;width:15px;height:15px;flex-basis:15px;transition:transform .15s}
+.ds-loyalty .lw-fold[open]>summary .lw-icon{transform:rotate(90deg)}
+.ds-loyalty .lw-fold[open]>summary{border-bottom:1px solid #eee8ec}
+.ds-loyalty .lw-fold>.lw-fold-content{margin:0;border:0;border-radius:0;background:white;box-shadow:none;padding:13px}
+.ds-loyalty .lw-fold>.lw-fold-content>.loyal-section-heading,.ds-loyalty .lw-fold>.lw-fold-content>h2,.ds-loyalty .lw-fold>.lw-fold-content>h3{display:none}
+.ds-loyalty .loyal-pane>.lw-fold{margin:0}
+.ds-loyalty .loyal-bulk-sync{border:1px solid #dfd3db;border-radius:9px;background:#fcf9fb}
+.ds-loyalty .lw-campaign-step{border:0;border-bottom:1px solid #e6dfe4;border-radius:0;margin:0;padding:15px 0}
+.ds-loyalty .lw-campaign-step>h3{display:flex;align-items:center;gap:8px;border:0;padding:0;margin-bottom:10px}
+.ds-loyalty .lw-step-number{display:grid;place-items:center;flex:0 0 26px;width:26px;height:26px;border-radius:50%;background:#f3e3ed;color:#8a2f5b;font-size:.82rem}
+.ds-loyalty .lw-campaign-step.loyal-confirm-section{background:#fcf7fa;border:1px solid #eadce5;border-radius:9px;padding:12px;margin:12px 0}
+.ds-loyalty #loyal-push-targets{max-height:200px}
+.ds-loyalty #loyal-campaign-form label{font-size:.83rem}
+.ds-loyalty #loyal-push-center>h2{margin-bottom:6px}
+.ds-loyalty .loyal-panel button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:900px){
+ .ds-loyalty #loyal-admin:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ .ds-loyalty .lw-sidebar{top:var(--ds-topnav-height,60px);z-index:3;background:#f8f7f8;padding:5px 0}
+ .ds-loyalty .loyal-tabs{display:none}
+ .ds-loyalty .lw-mobile-nav{display:flex;align-items:center;gap:8px;background:white;border:1px solid #e6dfe4;border-radius:9px;padding:8px 10px}
+ .ds-loyalty .lw-mobile-nav label{font-size:.75rem;font-weight:650;color:#756471;white-space:nowrap}
+ .ds-loyalty .lw-mobile-nav select{flex:1;min-width:0;min-height:40px;background:#f8edf3;color:#78324f;border:1px solid #e4ccd9;border-radius:7px;padding:8px;font:inherit;font-weight:650;font-size:.88rem}
+ .ds-loyalty .loyal-pane{grid-column:1}
+ .ds-loyalty .loyal-panel button{min-height:42px}
+ .ds-loyalty .lw-pane-head{padding:4px 0}
+}
+@media(max-width:460px){.ds-loyalty .lw-quick-grid{grid-template-columns:1fr}.ds-loyalty .lw-quick-action{min-height:54px}.ds-loyalty .lw-pane-description{font-size:.78rem}.ds-loyalty .loyal-pane>.loyal-panel{padding:13px}.ds-loyalty .lw-fold>summary{padding:11px}}
+
+
+/* Dulce Sall: contrastes de marca sin alterar la distribución del workspace. */
+body.ds-loyalty {
+ --lw-brand:#a53569;--lw-deep:#78324f;--lw-pink:#ff96c5;
+ --lw-tint:#f8e8ef;--lw-pale:#fff7fb;--lw-border:#d9b7c9;
+ --loyal-line:#d9b7c9;--loyal-muted:#69515e;
+ background:#faf6f8;
+}
+.ds-loyalty .loyal-wrap .ds-content-head h1{color:var(--lw-deep)}
+.ds-loyalty .loyal-tabs{border-color:var(--lw-border);box-shadow:0 3px 12px #78324f0a}
+.ds-loyalty .lw-nav-caption{background:var(--lw-deep);color:#fff;border-radius:7px;padding:10px 9px;letter-spacing:.08em}
+.ds-loyalty .lw-nav-label{color:var(--lw-deep);font-weight:700}
+.ds-loyalty .lw-nav-group+.lw-nav-group{border-color:#e6c7d7}
+.ds-loyalty .loyal-tabs button:not(.active){color:#5e3e50}
+.ds-loyalty .loyal-tabs button:not(.active) .lw-icon:first-child{color:var(--lw-brand)}
+.ds-loyalty .loyal-tabs button:not(.active):hover{background:var(--lw-tint);border-color:#ead1de}
+.ds-loyalty .loyal-tabs button.active{background:var(--lw-brand);color:#fff;border-color:var(--lw-brand);box-shadow:inset 3px 0 var(--lw-pink)}
+.ds-loyalty .loyal-tabs button.active .lw-icon{color:#fff}
+.ds-loyalty .lw-pane-head{background:var(--lw-tint);border:1px solid #e7c5d5;border-left:4px solid var(--lw-brand);border-radius:11px;padding:13px 14px}
+.ds-loyalty .lw-pane-icon{background:var(--lw-deep);color:#fff}
+.ds-loyalty .lw-pane-head h2{color:var(--lw-deep)}
+.ds-loyalty .lw-breadcrumb{color:#7f3155;font-weight:650}
+.ds-loyalty .lw-pane-description{color:#69515e}
+.ds-loyalty .loyal-pane>.loyal-panel,.ds-loyalty .loyal-fixed-qr{border-color:var(--lw-border);box-shadow:0 2px 8px #78324f08}
+.ds-loyalty .loyal-pane>.loyal-panel>h2{border-bottom:1px solid #e4c5d5;color:var(--lw-deep)}
+.ds-loyalty .loyal-panel h3{color:var(--lw-deep)}
+.ds-loyalty .loyal-kpis>div{background:var(--lw-pale);border:1px solid #e5c4d4;border-top:3px solid #c75c91}
+.ds-loyalty .loyal-kpis strong{color:var(--lw-deep)}
+.ds-loyalty .loyal-kpis span{color:#694657}
+.ds-loyalty .loyal-panel button.lw-quick-action{background:#fff;border-color:#d9b7c9;color:var(--lw-deep)}
+.ds-loyalty .loyal-panel button.lw-quick-action .lw-icon:first-child{box-sizing:content-box;background:var(--lw-tint);border-radius:8px;padding:7px}
+.ds-loyalty .loyal-panel button.lw-quick-action:hover{background:var(--lw-pale);border-color:var(--lw-brand)}
+.ds-loyalty .loyal-panel :is(button[type=submit],button:not([type]):not([id]):not(.lw-secondary):not(.loyal-danger),#loyal-download,#loyal-wallet-bulk-start,#loyal-wallet-bulk-resume,#loyal-campaign-submit,#loyal-marketing-create,#loyal-push-select,[data-club="new-plan"],[data-club="member-activate"],[data-club="save-plan"]):not(.lw-quick-action){background:var(--lw-brand);border-color:var(--lw-brand);color:#fff}
+.ds-loyalty .loyal-panel :is(button[type=submit],button:not([type]):not([id]):not(.lw-secondary):not(.loyal-danger),#loyal-download,#loyal-wallet-bulk-start,#loyal-wallet-bulk-resume,#loyal-campaign-submit,#loyal-marketing-create,#loyal-push-select,[data-club="new-plan"],[data-club="member-activate"],[data-club="save-plan"]):not(.lw-quick-action):hover:not(:disabled){background:var(--lw-deep);border-color:var(--lw-deep);color:#fff}
+.ds-loyalty .loyal-panel :is(button.lw-secondary,button[type=button],button[id]):not(:is(.loyal-danger,[data-club="member-cancel"],#loyal-download,#loyal-wallet-bulk-start,#loyal-wallet-bulk-resume,#loyal-campaign-submit,#loyal-marketing-create,#loyal-push-select,[data-club="new-plan"],[data-club="member-activate"],[data-club="save-plan"],.lw-quick-action)){border-color:#d2a4bb}
+.ds-loyalty .loyal-panel :is(input:not([type=checkbox]),textarea,select){border-color:#d4b2c3}
+.ds-loyalty .loyal-panel :is(input,textarea,select,button):focus-visible,.ds-loyalty .loyal-tabs button:focus-visible,.ds-loyalty .lw-mobile-nav select:focus-visible{outline:2px solid var(--lw-brand);outline-offset:2px}
+.ds-loyalty .loyal-client-card{border-color:var(--lw-border)}
+.ds-loyalty .loyal-client-heading,.ds-loyalty .loyal-client-card details{border-color:#e5c9d8}
+.ds-loyalty .loyal-client-balance{background:var(--lw-tint);color:var(--lw-deep)}
+.ds-loyalty .loyal-client-state.is-active{background:#edf3ea;color:#426347}
+.ds-loyalty .lw-fold{border-color:var(--lw-border)}
+.ds-loyalty .lw-fold>summary{background:var(--lw-pale);border-radius:9px}
+.ds-loyalty .lw-fold>summary:hover{background:var(--lw-tint)}
+.ds-loyalty .lw-fold-text strong{color:var(--lw-deep)}
+.ds-loyalty .lw-fold[open]>summary{background:var(--lw-tint);border-bottom-color:#e4c5d5;border-radius:9px 9px 0 0}
+.ds-loyalty .loyal-bulk-sync{background:var(--lw-pale);border-color:#d9b7c9;border-left:3px solid var(--lw-brand)}
+.ds-loyalty .lw-campaign-step{border-bottom-color:#d9b7c9}
+.ds-loyalty .lw-step-number{background:var(--lw-brand);color:#fff}
+.ds-loyalty .lw-campaign-step.loyal-confirm-section{background:var(--lw-tint);border-color:#dfbdd0}
+.ds-loyalty .loyal-notice-preview{background:var(--lw-pale);border-color:var(--lw-border);border-left:3px solid var(--lw-brand)}
+.ds-loyalty .loyal-target-list{border-color:var(--lw-border)}
+.ds-loyalty .loyal-history-item:not(.latest){border-bottom-color:#e5c9d8}
+.ds-loyalty .club-hero{background:var(--lw-deep);color:#fff;border-color:var(--lw-deep)}
+.ds-loyalty .club-hero small{color:#ffd7ea}
+.ds-loyalty .club-hero h2,.ds-loyalty .club-hero p{color:#fff}
+.ds-loyalty .club-plan{border-color:var(--lw-border);border-top:3px solid #c75c91;background:var(--lw-pale)}
+.ds-loyalty .club-editor{border-color:var(--lw-border)}
+.ds-loyalty .club-template-preview{background:var(--lw-tint)}
+.ds-loyalty .loyal-fixed-qr .loyal-qr-frame{border-color:var(--lw-border);box-shadow:0 0 0 4px var(--lw-tint)}
+.ds-loyalty #loyal-config,.ds-loyalty .loyal-panel [role=status]:not(:empty){background:var(--lw-pale);border-color:#e7cbd9;color:#694657}
+@media(max-width:900px){
+ .ds-loyalty .lw-sidebar{background:#faf6f8}
+ .ds-loyalty .lw-mobile-nav{border-color:var(--lw-border)}
+ .ds-loyalty .lw-mobile-nav select{background:var(--lw-tint);border-color:#ce9bb5;color:var(--lw-deep)}
+ .ds-loyalty .lw-pane-head{padding:11px 12px}
+}
