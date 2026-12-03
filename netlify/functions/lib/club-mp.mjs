@@ -135,7 +135,7 @@ export function validateInvoice(invoice,payment,attempt){
  if(invoice.currency_id!=='ARS'||cents(invoice.transaction_amount)!==attempt.priceCents||payment.currency_id!=='ARS'||cents(payment.transaction_amount)!==attempt.priceCents||String(invoice.payment?.id)!==String(payment.id)||invoice.preapproval_id!==attempt.id)fail(409,'La factura y el pago no coinciden con la suscripción.');
  return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
 }
-export async function reconcileInvoice({db,origin,id,expectedSubscriptionId}){
+export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expectedPaymentId}){
  await requireTestSeller();
  if(!/^\d{1,30}$/.test(id))fail(400,'Factura inválida.');
  const invoice=await mp('/authorized_payments/'+id);
@@ -148,6 +148,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId}){
  if(!attempt||attempt.origin!==origin)return {ignored:true};
  await reconcileSubscription({db,origin,id:invoice.preapproval_id});
  const pid=String(invoice.payment?.id||'');
+ if(expectedPaymentId&&pid!==expectedPaymentId)fail(409,'La factura no corresponde al pago notificado.');
  const payment=/^\d{1,30}$/.test(pid)?await mp('/v1/payments/'+pid):null;
  const ref=db.collection('dsLoyaltyMembersTest').doc(attempt.memberId);
  const log=db.collection('dsClubMpInvoicesTest').doc(hash(origin+'|'+id));
@@ -254,4 +255,28 @@ export async function syncMemberPayments({db,ref,origin}){
  const latest=(await ref.get()).data();
  const limited=Number(result.paging?.total)>result.results.length;
  return {status:latest?.clubMp?.status||sub.status,checked,approved,limited,message:approved?'Se verificaron '+approved+' pagos aprobados. Los ingresos ya registrados no se duplican.':checked?'Se consultaron '+checked+' facturas, sin pagos acreditados verificables.':'Suscripción consultada. Mercado Pago aún no devolvió facturas vinculadas.'};
+}
+
+export function invoiceIdsForPayment(response,paymentId){
+ if(!/^\d{1,30}$/.test(paymentId)||!Array.isArray(response?.results))fail(503,'Mercado Pago no devolvió una búsqueda de pagos válida.');
+ const ids=new Set();
+ for(const item of response.results){
+  if(String(item.payment?.id||'')!==paymentId)continue;
+  const id=String(item.id||'');
+  if(!/^\d{1,30}$/.test(id)||!validId(item.preapproval_id))fail(409,'Factura de suscripción inválida.');
+  ids.add(id);
+ }
+ if(ids.size>1)fail(409,'Hay más de una factura asociada al pago. Requiere revisión.');
+ return [...ids];
+}
+export async function reconcilePaymentEvent({db,origin,id}){
+ await requireTestSeller();
+ if(!/^\d{1,30}$/.test(id))fail(400,'Identificador de pago inválido.');
+ const result=await mp('/authorized_payments/search?payment_id='+encodeURIComponent(id)+'&limit=20&offset=0');
+ const ids=invoiceIdsForPayment(result,id);
+ if(!ids.length){
+  // Payment may precede invoice availability. Request provider retry; never infer membership from payment amount.
+  fail(503,'Factura recurrente aún no localizada.');
+ }
+ return reconcileInvoice({db,origin,id:ids[0],expectedPaymentId:id});
 }
