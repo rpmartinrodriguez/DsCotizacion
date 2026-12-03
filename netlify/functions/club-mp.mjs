@@ -1,5 +1,5 @@
 import {admin,authorize,hash,productionOrigin} from './lib/push-admin.mjs';
-import {mpConfig,mp,requireTestSeller,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
+import {mpConfig,mp,requireTestSeller,recoverSubscription,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export default async function(request){
  try{
@@ -25,9 +25,10 @@ export default async function(request){
   }
   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body})});
   if(body.action==='sync'){
-   if(m.clubMp?.id)await reconcileSubscription({db,origin,id:m.clubMp.id});
+   if(m.clubMp?.status==='creating'||m.clubMp?.id)await recoverSubscription({db,ref,origin});
    return json(200,{ok:true,subscription:subscriptionView((await ref.get()).data())});
   }
+  if(body.action==='recover'&&body.confirm===true){const result=await recoverSubscription({db,ref,origin,confirm:true});return json(200,{ok:true,...result,subscription:subscriptionView((await ref.get()).data())});}
   if(body.action==='cancel'&&body.confirm===true)return json(200,{ok:true,...await cancelSubscription({db,ref,origin})});
   return json(400,{ok:false,message:'Acción inválida.'});
  }catch(e){return json(e.status||503,{ok:false,message:e.status?e.message:'No se pudo completar la operación.'});}
