@@ -135,10 +135,11 @@ export function validateInvoice(invoice,payment,attempt){
  if(invoice.currency_id!=='ARS'||cents(invoice.transaction_amount)!==attempt.priceCents||payment.currency_id!=='ARS'||cents(payment.transaction_amount)!==attempt.priceCents||String(invoice.payment?.id)!==String(payment.id)||invoice.preapproval_id!==attempt.id)fail(409,'La factura y el pago no coinciden con la suscripción.');
  return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
 }
-export async function reconcileInvoice({db,origin,id}){
+export async function reconcileInvoice({db,origin,id,expectedSubscriptionId}){
  await requireTestSeller();
  if(!/^\d{1,30}$/.test(id))fail(400,'Factura inválida.');
  const invoice=await mp('/authorized_payments/'+id);
+ if(expectedSubscriptionId&&invoice.preapproval_id!==expectedSubscriptionId)fail(409,'La factura no pertenece a la suscripción consultada.');
  if(String(invoice.id)!==id||!validId(invoice.preapproval_id))fail(409,'Factura no válida.');
  const sub=await mp('/preapproval/'+encodeURIComponent(invoice.preapproval_id));
  if(!/^dsclub-[a-f0-9-]{36}$/.test(sub.external_reference||''))return {ignored:true};
@@ -156,7 +157,7 @@ export async function reconcileInvoice({db,origin,id}){
   const approved=payment?validateInvoice(invoice,payment,latest):false;
   const state=payment?.status||invoice.payment?.status||invoice.status||'pending';
   const paidAt=Date.parse(payment?.date_approved)||Date.now(),period=paidPeriod(invoice.debit_date);
-  const status=approved?'approved':state;
+  const status=approved?'approved':state==='approved'?'review':state;
   const updated=Date.parse(payment?.date_last_updated||invoice.last_modified)||0;
   if(prior?.updatedAt>updated)return {ignored:true};
   const month=clubDate(paidAt).slice(0,7);
@@ -221,4 +222,36 @@ export async function recoverSubscription({db,ref,origin,confirm=false}){
  if(!confirm)return {status:'creating',notFound:true};
  if(!await markAttemptFailed({db,ref,origin,reference:s.reference,reason:'not_found_after_test_scan'}))fail(409,'El intento cambió. Consultá nuevamente.');
  return {status:'failed'};
+}
+
+export function invoiceIdsForSubscription(response,subscriptionId){
+ if(!Array.isArray(response?.results))fail(503,'Mercado Pago no devolvió un listado de facturas válido.');
+ const ids=new Set();
+ for(const item of response.results){
+  if(item.preapproval_id!==subscriptionId)continue;
+  const id=String(item.id||'');
+  if(!/^\d{1,30}$/.test(id))fail(409,'Identificador de factura inválido.');
+  ids.add(id);
+ }
+ return [...ids];
+}
+export async function syncMemberPayments({db,ref,origin}){
+ await requireTestSeller();
+ const before=(await ref.get()).data();
+ if(before?.origin!==origin||before.state!=='registered')fail(404,'Cliente no encontrado.');
+ if(!before.clubMp)return {status:'none',checked:0,approved:0,message:'El cliente no tiene una contratación vinculada.'};
+ const recovered=await recoverSubscription({db,ref,origin});
+ const m=(await ref.get()).data(),sub=m?.clubMp;
+ if(m?.origin!==origin||m.state!=='registered'||sub?.reference!==before.clubMp.reference)fail(409,'La contratación cambió durante la consulta.');
+ if(!validId(sub?.id)||recovered.ignored)return {status:sub?.status||'none',checked:0,approved:0,message:'No se encontró una suscripción verificable para este cliente. No se registró ningún cobro.'};
+ const result=await mp('/authorized_payments/search?preapproval_id='+encodeURIComponent(sub.id)+'&limit=5&offset=0');
+ const ids=invoiceIdsForSubscription(result,sub.id);
+ let approved=0,checked=0;
+ for(const id of ids){
+  const r=await reconcileInvoice({db,origin,id,expectedSubscriptionId:sub.id});
+  if(!r.ignored){checked++;if(r.status==='approved')approved++;}
+ }
+ const latest=(await ref.get()).data();
+ const limited=Number(result.paging?.total)>result.results.length;
+ return {status:latest?.clubMp?.status||sub.status,checked,approved,limited,message:approved?'Se verificaron '+approved+' pagos aprobados. Los ingresos ya registrados no se duplican.':checked?'Se consultaron '+checked+' facturas, sin pagos acreditados verificables.':'Suscripción consultada. Mercado Pago aún no devolvió facturas vinculadas.'};
 }
