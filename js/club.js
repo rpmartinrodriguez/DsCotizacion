@@ -50,13 +50,21 @@ export function setupClub(api,root){
   }
   if(d.requestsLimited)out.append(el('small','Se muestran hasta 100 solicitudes. Cerrá o gestioná las primeras para ver las restantes.'));
  }
+ function renderMpActivity(d){
+  if(!mpTest)return;
+  const e=d.mpActivity?.lastWebhook,n=d.mpActivity?.lastPayment;
+  const time=at=>new Date(at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+  const labels={'new-payment':'Nuevo pago acreditado','already-recorded':'Pago ya registrado · No se duplicó el ingreso',ignored:'Evento sin coincidencia o no aplicable'};
+  $('mp-last-event').textContent=e?'Último Webhook: '+(labels[e.outcome]||mpLabel(e.outcome))+' · '+time(e.at)+' · ID '+e.resourceId:'Sin notificaciones verificadas desde esta actualización.';
+  $('mp-last-payment').textContent=n?'Último cobro nuevo de prueba: '+money(n.amountCents)+' · '+n.planName+' · '+n.memberName+' · '+time(n.at):'Sin nuevos cobros registrados desde esta actualización.';
+ }
  function renderStats(d){
   const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros del mes',money(d.stats.incomeCents)],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
   $('month').textContent='Mes '+d.month+' · Sólo movimientos del Club. No incluye costos fijos ni impuestos.';
  }
  async function load(append=false){
   if(loading)return;loading=true;
-  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMembers();renderRequests(d);}finally{loading=false;}
+  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMpActivity(d);renderMembers();renderRequests(d);}finally{loading=false;}
  }
  function benefitRow(b={}){
   const row=el('div',undefined,'club-template-item');row.dataset.id=b.id||crypto.randomUUID();
