@@ -86,12 +86,13 @@ async function mpApi(action,data={}){
 function renderMpOffer(){
  if(!mpTest||!selectedPlan||!offer)return;
  const sub=mpState?.subscription;
- const allowed=mpState?.configured===true&&(!sub||sub.status==='cancelled'||(sub.status==='pending'&&sub.planId===offer.id));
+ const allowed=mpState?.configured===true&&(!sub||['cancelled','failed'].includes(sub.status)||(sub.status==='pending'&&sub.planId===offer.id));
  $('request').hidden=true;
  $('mp-test').hidden=!registeredCard||!allowed||mpChecking;
  updateMpButton();
+ $('mp-recover').hidden=!registeredCard||mpChecking||mpState?.configured!==true||sub?.status!=='creating';
  $('mp-retry').hidden=!registeredCard||mpChecking||(!mpError&&mpState?.configured!==false);
- $('request-status').textContent=!registeredCard?'Registrate o usá tu tarjeta existente para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?'Mercado Pago no está habilitado en este entorno. Reintentá o consultá con administración.':allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
+ $('request-status').textContent=!registeredCard?'Registrate o usá tu tarjeta existente para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?'Mercado Pago no está habilitado en este entorno. Reintentá o consultá con administración.':allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':sub?.status==='creating'?'Hay un intento sin confirmar. Recuperalo antes de volver a contratar. No implica que hayas pagado.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
 }
 async function loadMp(sync=false){
  if(!mpTest||!registeredCard||mpChecking)return;
@@ -99,12 +100,17 @@ async function loadMp(sync=false){
  try{
   if(sync)await mpApi('sync');
   mpState=await mpApi('status');const s=mpState.subscription;
-  const names={creating:'En verificación',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',review:'Requiere revisión'};
+  const names={failed:'Intento no completado · Podés volver a contratar',creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',review:'Requiere revisión'};
   $('mp-state').textContent=s?s.planName+' · '+(names[s.status]||s.status)+(s.lastPaymentStatus?' · Último pago: '+s.lastPaymentStatus:''):'Sin suscripción vinculada.';
   $('mp-cancel').hidden=!s||!['pending','authorized','paused'].includes(s.status);
- }catch(e){mpError=e.message;mpState=null;$('mp-state').textContent=e.message;}
+ }catch(e){mpError=e.message;$('mp-state').textContent=e.message;}
  finally{mpChecking=false;renderMpOffer();}
 }
+$('mp-recover').onclick=()=>run($('mp-recover'),async()=>{
+ if(!confirm('¿Buscar el intento anterior en Mercado Pago? Si no se encuentra tras una búsqueda completa, se habilitará un nuevo intento de prueba.'))return;
+ try{const result=await mpApi('recover',{confirm:true});await loadMp();if(result.status==='failed')$('request-status').textContent='Intento anterior cerrado. Ya podés probar nuevamente con un correo de comprador de prueba.';}
+ catch(e){await loadMp();$('request-status').textContent=e.message;}
+});
 $('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
 function updateMpButton(){
  const email=$('mp-email'),accepted=$('mp-consent').checked;
@@ -124,7 +130,7 @@ $('mp-start').onclick=async()=>{
   const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,email:$('mp-email').value.trim(),confirm:true});
   try{sessionStorage.setItem('ds-club-mp-card',token);}catch{}
   location.assign(d.checkoutUrl);
- }catch(e){$('mp-hint').textContent=e.message;mpSubmitting=false;await loadMp();updateMpButton();$('mp-hint').textContent=e.message;}
+ }catch(e){$('mp-hint').textContent=e.message;mpSubmitting=false;await loadMp();updateMpButton();$('mp-hint').textContent=e.message;if($('mp-test').hidden)$('request-status').textContent=e.message;}
 };
 updateMpButton();
 $('mp-sync').onclick=()=>run($('mp-sync'),()=>loadMp(true));
