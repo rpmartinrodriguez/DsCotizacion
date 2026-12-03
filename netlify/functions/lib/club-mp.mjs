@@ -269,14 +269,34 @@ export function invoiceIdsForPayment(response,paymentId){
  if(ids.size>1)fail(409,'Hay más de una factura asociada al pago. Requiere revisión.');
  return [...ids];
 }
-export async function reconcilePaymentEvent({db,origin,id}){
- await requireTestSeller();
- if(!/^\d{1,30}$/.test(id))fail(400,'Identificador de pago inválido.');
- const result=await mp('/authorized_payments/search?payment_id='+encodeURIComponent(id)+'&limit=20&offset=0');
- const ids=invoiceIdsForPayment(result,id);
- if(!ids.length){
-  // Payment may precede invoice availability. Request provider retry; never infer membership from payment amount.
-  fail(503,'Factura recurrente aún no localizada.');
+export function storedInvoiceIds(rows,origin,paymentId){
+ const ids=new Set();
+ for(const row of rows){
+  if(row.origin!==origin||row.paymentId!==paymentId||row.simulated!==true)continue;
+  if(!/^\d{1,30}$/.test(String(row.invoiceId||''))||!validId(row.subscriptionId))fail(409,'Registro de factura inválido.');
+  ids.add(String(row.invoiceId));
  }
- return reconcileInvoice({db,origin,id:ids[0],expectedPaymentId:id});
+ if(ids.size>1)fail(409,'Varias facturas locales coinciden con el pago.');
+ return [...ids];
+}
+async function withStage(stage,fn){
+ try{return await fn();}catch(e){e.stage=e.stage||stage;throw e;}
+}
+export async function reconcilePaymentEvent({db,origin,id}){
+ await withStage('test-seller',()=>requireTestSeller());
+ if(!/^\d{1,30}$/.test(id))fail(400,'Identificador de pago inválido.');
+ // The existing invoice is only a lookup hint. Always re-read its provider data.
+ const known=await withStage('local-invoice-lookup',async()=>{
+  const snap=await db.collection('dsClubMpInvoicesTest').where('paymentId','==',id).limit(20).get();
+  if(snap.size===20)fail(409,'Demasiadas coincidencias locales; requiere revisión.');
+  return storedInvoiceIds(snap.docs.map(d=>d.data()),origin,id);
+ });
+ if(known.length)return withStage('known-invoice-reconcile',()=>reconcileInvoice({db,origin,id:known[0],expectedPaymentId:id}));
+ const result=await withStage('provider-invoice-search',()=>mp('/authorized_payments/search?payment_id='+encodeURIComponent(id)+'&limit=20&offset=0'));
+ const ids=await withStage('provider-invoice-match',async()=>{
+  const matches=invoiceIdsForPayment(result,id);
+  if(!matches.length)fail(503,'Factura recurrente aún no localizada.');
+  return matches;
+ });
+ return withStage('provider-invoice-reconcile',()=>reconcileInvoice({db,origin,id:ids[0],expectedPaymentId:id}));
 }
