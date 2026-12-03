@@ -1,7 +1,7 @@
 import {tryClubWallet} from './lib/club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
 import {runClubReconciliation} from './lib/club-mp-reconcile.mjs';
-import {admin,authorize,hash,productionOrigin,sendToDevices} from './lib/push-admin.mjs';
+import {admin,authorize,hash,productionOrigin,dispatchOnce} from './lib/push-admin.mjs';
 import {mpConfig,mp,requireTestSeller,recoverSubscription,syncMemberPayments,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export default async function(request){
@@ -25,8 +25,8 @@ export default async function(request){
    if(body.action==='admin-reconcile')return json(200,{ok:true,...await runClubReconciliation({db,origin})});
    const lock=db.collection('dsClubMpPushTest').doc(hash(origin+'|'+uid)),now=Date.now();
    await db.runTransaction(async tx=>{const old=(await tx.get(lock)).data();if(old?.at>now-30000)throw Object.assign(Error('Esperá 30 segundos entre pruebas push.'),{status:429});tx.set(lock,{at:now});});
-   const result=await sendToDevices(svc,origin,{id:'club-push-test-'+randomUUID(),path:'/fidelizacion.html',title:'Club Dulce Sall · Prueba de aviso',body:'Notificación de prueba. No se generó ningún pago ni membresía.'},{uid});
-   return json(200,{ok:true,...result,message:result.delivered?'FCM aceptó '+result.delivered+' envíos. Confirmá si llegaron a tus dispositivos.':'No se encontró un dispositivo habilitado para este usuario en este entorno.'});
+   const result=await dispatchOnce(svc,origin,{id:'club-push-test-'+randomUUID(),path:'/fidelizacion.html',title:'Club Dulce Sall · Prueba de aviso',body:'Notificación de prueba. No se generó ningún pago ni membresía.'},{uid});
+   return json(200,{ok:true,...result,message:result.delivered?'Aviso guardado en la campanita. FCM aceptó '+result.delivered+' envíos; falta confirmar la recepción.':'Aviso guardado en la campanita. No se encontró un dispositivo habilitado para este usuario en este entorno.'});
   }
   if(body.action==='admin-sync-member'||body.action==='admin-sync-wallet'){
    const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
