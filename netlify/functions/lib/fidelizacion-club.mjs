@@ -55,7 +55,9 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  if(a==='club-history'){
   const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
   const s=await ledger(db,prod).where('memberId','==',body.id).limit(101).get();
-  return {items:s.docs.slice(0,100).map(d=>d.data()).filter(x=>x.origin===origin).sort((a,b)=>b.at-a.at),limited:s.size>100};
+  const items=s.docs.slice(0,100).map(d=>d.data()).filter(x=>x.origin===origin);let limited=s.size>100;
+  if(!prod){const invoices=await db.collection('dsClubMpInvoicesTest').where('memberId','==',body.id).limit(101).get();limited=limited||invoices.size>100;for(const d of invoices.docs.slice(0,100)){const v=d.data();if(v.origin===origin&&v.simulated===true)items.push({type:'mp-payment',at:v.paidAt,amountCents:v.amountCents,status:v.status,paymentId:v.paymentId,simulated:true});}}
+  return {items:items.sort((a,b)=>b.at-a.at),limited};
  }
  if(a==='club-activate'){
   if(!key(body.planId)||!key(body.requestId)||body.confirm!==true||!['Efectivo','MercadoPago','Transferencia','Otro'].includes(body.method)||!money(body.expectedCents))fail(400,'Confirmá el cobro y el plan.');
