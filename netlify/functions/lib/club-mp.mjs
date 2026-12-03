@@ -8,15 +8,26 @@ const cents=v=>Math.round(Number(v)*100);
 export function mpConfig(env=process.env){
  // This iteration deliberately cannot create real subscriptions.
  const token=String(env.CLUB_MP_TEST_ACCESS_TOKEN||'').trim(),secret=String(env.CLUB_MP_TEST_WEBHOOK_SECRET||'').trim();
- return {token,secret,ready:token.startsWith('TEST-')&&Boolean(secret)};
+ return {token,secret,ready:/^(TEST-|APP_USR-).+/.test(token)&&Boolean(secret),requiresTestSeller:token.startsWith('APP_USR-')};
 }
 export async function mp(path,{method='GET',body,config=mpConfig()}={}){
  if(!config.ready)fail(503,'Configurá las credenciales de prueba de Mercado Pago.');
+ if(method!=='GET')await requireTestSeller(config);
  let r;
  try{r=await fetch('https://api.mercadopago.com'+path,{method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});}catch{fail(503,'Mercado Pago no respondió. No repitas una contratación sin verificar su estado.');}
  const d=await r.json().catch(()=>null);
  if(!r.ok||!d)fail(502,'Mercado Pago no confirmó la operación (HTTP '+r.status+').');
  return d;
+}
+export function isTestSeller(account){
+ return Boolean(account?.id)&&Array.isArray(account.tags)&&account.tags.includes('test_user');
+}
+export async function requireTestSeller(config=mpConfig()){
+ if(!config.ready)fail(503,'Configurá las credenciales de prueba y la clave Webhook.');
+ if(!config.requiresTestSeller)return;
+ // APP_USR is shared by real and test credentials. Fail closed if the provider cannot establish a test identity.
+ const account=await mp('/users/me',{config});
+ if(!isTestSeller(account))fail(409,'Credencial reconocida, pero Mercado Pago no confirmó una cuenta de vendedor de prueba. Contrataciones bloqueadas.');
 }
 export function verifySignature({id,requestId,signature,secret}){
  if(!validId(id)||!requestId||!signature||!secret)return false;
@@ -40,6 +51,7 @@ function checkoutUrl(v){
 }
 export async function createSubscription({db,ref,origin,body}){
  const config=mpConfig();if(!config.ready)fail(503,'La conexión de prueba aún no está configurada.');
+ await requireTestSeller(config);
  const email=String(body.email||'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||body.confirm!==true||!validId(body.planId)||!Number.isSafeInteger(body.expectedCents))fail(400,'Confirmá el plan, precio y correo electrónico.');
  const reference='dsclub-'+randomUUID();
@@ -74,6 +86,7 @@ export async function createSubscription({db,ref,origin,body}){
  return {checkoutUrl:url};
 }
 export async function reconcileSubscription({db,origin,id}){
+ await requireTestSeller();
  if(!validId(id))fail(400,'Identificador inválido.');
  const d=await mp('/preapproval/'+encodeURIComponent(id));
  if(d.id!==id||!/^dsclub-[a-f0-9-]{36}$/.test(d.external_reference||''))return {ignored:true};
@@ -110,6 +123,7 @@ export function validateInvoice(invoice,payment,attempt){
  return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
 }
 export async function reconcileInvoice({db,origin,id}){
+ await requireTestSeller();
  if(!/^\d{1,30}$/.test(id))fail(400,'Factura inválida.');
  const invoice=await mp('/authorized_payments/'+id);
  if(String(invoice.id)!==id||!validId(invoice.preapproval_id))fail(409,'Factura no válida.');
