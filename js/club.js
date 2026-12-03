@@ -74,7 +74,7 @@ export function setupClub(api,root){
    ['Pagos registrados',String(d.stats.payments),'finance',null,'Durante el mes'],
    ['Contribución directa',money(d.stats.incomeCents-d.stats.costCents),'finance',null,'Antes de comisiones e impuestos']
   ]){const b=el('button');b.type='button';b.append(el('span',label),el('strong',value),el('small',note));b.onclick=()=>setTab(target,filter);out.append(b);}
-  const chart=$('distribution');chart.replaceChildren();for(const p of plans){const count=active.filter(m=>m.club.planId===p.id).length,row=el('div',undefined,'club-chart-row'),track=el('div',undefined,'club-chart-track'),bar=el('span');bar.style.width=(active.length?count/active.length*100:0)+'%';track.append(bar);row.append(el('span',p.name),track,el('strong',String(count)));chart.append(row);}
+  const chart=$('distribution');chart.replaceChildren();for(const p of plans){const count=active.filter(m=>m.clubPlanId===p.id).length,row=el('div',undefined,'club-chart-row'),track=el('div',undefined,'club-chart-track'),bar=el('span');bar.style.width=(active.length?count/active.length*100:0)+'%';track.append(bar);row.append(el('span',p.name),track,el('strong',String(count)));chart.append(row);}
   $('overview-note').textContent=next?'Datos de las páginas cargadas. Cargá más clientes en Socios para completar el recuento.':'Datos de los clientes consultados en este entorno.';
   const n=d.mpActivity?.lastPayment,e=d.mpActivity?.lastWebhook;
   $('overview-activity').textContent=n?money(n.amountCents)+' · '+n.planName+' · '+n.memberName:e?'Último webhook: '+(e.outcome==='already-recorded'?'Pago ya registrado':e.outcome):'Sin actividad registrada desde la actualización.';
