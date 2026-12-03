@@ -164,3 +164,23 @@
 .club-benefit-edit{grid-template-columns:minmax(140px,1fr) minmax(160px,1.3fr) minmax(125px,1fr) minmax(85px,.6fr) 65px auto;background:#fff;padding:10px;border-radius:10px;border:1px solid #dcb4c8}.club-benefit-edit [hidden]{display:none!important}.club-benefit-edit textarea{grid-column:3/6;min-width:0;resize:vertical}.club-benefit-help{grid-column:1/-1;color:#78324f;font-size:.76rem}.club-benefit-edit select,.club-benefit-edit input{min-width:0;width:100%;box-sizing:border-box}@media(max-width:900px){.club-benefit-edit{grid-template-columns:1fr 1fr}.club-benefit-edit textarea,.club-benefit-edit select[data-field=productId]{grid-column:1/-1}}
 
 .club-template-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}.club-template-item input{width:100%;min-width:0;box-sizing:border-box}.club-template-item button{white-space:nowrap}.club-template-preview{margin-top:8px;background:#fff5f9}.club-template-preview p{overflow-wrap:anywhere}
+
+/* Club Intelligence 3.1 */
+#loyal-club [hidden]{display:none!important}
+#loyal-club .club-nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e1c4d2;padding:0 0 12px}
+#loyal-club .club-nav button{background:#fff;color:#78324f;border:1px solid #dec4d1;border-radius:9px;padding:10px 13px;flex:1 1 auto;white-space:nowrap}
+#loyal-club .club-nav button[aria-pressed=true]{background:#78324f;color:#fff;border-color:#78324f}
+#loyal-club [data-club-page]{display:grid;gap:14px}
+#loyal-club .club-insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+#loyal-club .club-insight-grid button{display:grid;gap:6px;text-align:left;background:#fff7fa;color:#78324f;border:1px solid #e0bdcf;border-top:3px solid #a53569;padding:15px;border-radius:12px}
+#loyal-club .club-insight-grid button strong{font-size:1.45rem;line-height:1.1}
+#loyal-club .club-insight-grid button small{font-size:.72rem;font-weight:400}
+#loyal-club .club-insight-card{background:#fff;border:1px solid #e3cbd7;border-radius:12px;padding:16px;display:grid;gap:10px}
+#loyal-club .club-pill{background:#f4e3ec;color:#78324f;border-radius:6px;padding:5px 8px;font-size:.72rem;font-weight:700}
+#loyal-club .club-chart-row{display:grid;grid-template-columns:minmax(85px,1fr) 2fr 36px;gap:10px;align-items:center;padding:6px 0;font-size:.84rem}
+#loyal-club .club-chart-track{height:10px;background:#f1e4eb;border-radius:8px;overflow:hidden}
+#loyal-club .club-chart-track span{display:block;background:#a53569;height:100%;border-radius:8px}
+#loyal-club [data-club=manual-fields]{display:grid;gap:10px}
+#loyal-club .club-state-approved{color:#426347;font-weight:700}
+#loyal-club .club-state-warning{color:#995a23;font-weight:700}
+@media(max-width:500px){#loyal-club .club-nav button{flex:1 1 29%;padding:9px 5px;font-size:.78rem}}
