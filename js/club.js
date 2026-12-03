@@ -3,6 +3,8 @@ import {clubBenefitType,clubBenefitLabel} from '../shared/club-core.mjs?v=2';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const money=n=>Number(n/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 const date=n=>new Date(n).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
+const mpLabels={creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',failed:'Intento rechazado',review:'Requiere revisión',approved:'Aprobado',rejected:'Rechazado',refunded:'Devuelto'};
+const mpLabel=s=>mpLabels[s]||s;
 const freq={day:'día',week:'semana',month:'mes'};
 export function setupClub(api,root){
  const $=id=>root.querySelector('[data-club="'+id+'"]');
@@ -29,7 +31,7 @@ export function setupClub(api,root){
   for(const m of matched){
    const c=el('article',undefined,'club-member'),title=el('div');
    title.append(el('strong',m.name||'Cliente'),el('small','DNI '+(m.dni||'—')),el('span',m.club?.status==='active'?m.club.name+' · Activo hasta '+date(m.club.endAt):m.club?'Membresía no vigente':'Sin membresía'));
-   if(m.subscription)title.append(el('small','Mercado Pago · '+m.subscription.status+(m.subscription.lastPaymentStatus?' · '+m.subscription.lastPaymentStatus:'')));
+   if(m.subscription)title.append(el('small','Mercado Pago · '+mpLabel(m.subscription.status)+(m.subscription.lastPaymentStatus?' · Pago: '+mpLabel(m.subscription.lastPaymentStatus):'')));
    const button=el('button','Gestionar');button.type='button';button.onclick=()=>selectMember(m);c.append(title,button);out.append(c);
   }
   if(!matched.length)out.append(el('p','No hay clientes en este filtro.'));
@@ -75,7 +77,7 @@ export function setupClub(api,root){
  }
  $('plan-name').oninput=drawPlanPreview;$('plan-price').oninput=drawPlanPreview;
  function selectMember(m){
-  selected=m;paymentAttempt=null;const sub=m.subscription;$('mp-member-state').hidden=!sub;$('mp-member-state').textContent=sub?'Mercado Pago: '+sub.status+' · '+money(sub.priceCents)+(sub.lastPaymentStatus?' · Último pago: '+sub.lastPaymentStatus:'')+(sub.nextPaymentAt?' · Próxima renovación: '+date(sub.nextPaymentAt):''):'';$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';const pending=m.clubRequest;$('member-request').hidden=!pending;$('dismiss-request').hidden=!pending;$('member-request').textContent=pending?'Solicitud web: '+pending.planName+' · '+money(pending.priceCents)+' al solicitar. Verificá el precio vigente antes de cobrar.':'';const p=pending&&plans.find(p=>p.id===pending.planId&&p.active);$('member-plan').value=p?p.id:'';$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
+  selected=m;paymentAttempt=null;const sub=m.subscription;$('mp-sync-member').hidden=!mpTest||!sub;$('mp-sync-result').textContent='';$('mp-member-state').hidden=!sub;$('mp-member-state').textContent=sub?'Mercado Pago: '+mpLabel(sub.status)+' · '+money(sub.priceCents)+(sub.lastPaymentStatus?' · Último pago: '+mpLabel(sub.lastPaymentStatus):'')+(sub.nextPaymentAt?' · Próxima renovación: '+date(sub.nextPaymentAt):''):'';$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';const pending=m.clubRequest;$('member-request').hidden=!pending;$('dismiss-request').hidden=!pending;$('member-request').textContent=pending?'Solicitud web: '+pending.planName+' · '+money(pending.priceCents)+' al solicitar. Verificá el precio vigente antes de cobrar.':'';const p=pending&&plans.find(p=>p.id===pending.planId&&p.active);$('member-plan').value=p?p.id:'';$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
  }
  async function updateSelected(result){const m={...selected,club:result.club,clubRequest:result.clubRequest??null};await load();selectMember(requests.find(x=>x.id===m.id)||rows.find(x=>x.id===m.id)||m);}
  $('mp-check').onclick=()=>run($('mp-check'),async()=>{
@@ -83,6 +85,18 @@ export function setupClub(api,root){
   const user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
   const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({action:'connection'})});
   const d=await r.json();$('mp-result').textContent=d.message||'No se pudo verificar.';if(!r.ok||!d.ok)throw Error(d.message||'No se pudo verificar.');
+ });
+ $('mp-sync-member').onclick=()=>run($('mp-sync-member'),async()=>{
+  if(!mpTest||!selected?.subscription)return;
+  const id=selected.id,user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
+  $('mp-sync-result').textContent='Consultando suscripción y pagos…';
+  try{
+   const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({action:'admin-sync-member',id})});
+   const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo sincronizar.');
+   await load();const m=rows.find(x=>x.id===id)||requests.find(x=>x.id===id);
+   if(selected?.id===id){if(m)selectMember(m);$('mp-sync-result').textContent=d.message+(d.limited?' Se consultó una página de facturas.':'');}
+   status(d.message);
+  }catch(e){$('mp-sync-result').textContent=e.message;throw e;}
  });
  $('reload').onclick=()=>run($('reload'),()=>load());
  $('more').onclick=()=>run($('more'),()=>load(true));
