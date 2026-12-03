@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {requestView} from './club-web.mjs';
-import {subscriptionView} from './club-mp.mjs';
+import {subscriptionView,mpActivityRef} from './club-mp.mjs';
 import {hash} from './push-admin.mjs';
 import {Timestamp} from './firebase-rest.mjs';
 import {clubDate,clubPeriod,clubView,deductLots,clubBenefitType} from '../../../shared/club-core.mjs';
@@ -31,11 +31,11 @@ export function checkedPlan(p){
 export async function clubAction({db,origin,prod,uid,profile,members,body}){
  const a=body.action,cfg=refSettings(db,origin,prod),month=clubDate().slice(0,7),metric=metrics(db,origin,prod,month);
  if(a==='club-list'){
-  const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{};
+  const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{},mpActivity=prod?null:((await mpActivityRef(db,origin).get()).data()||null);
   const q=members.orderBy('__name__').limit(101),page=await (memberId(body.after)?q.startAfter(body.after):q).get();
   const pending=await members.where('clubRequest.status','==','pending').limit(101).get();
   const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data())}));
-  return {plans:plansOf(settings),requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data())})),next:page.size>100?page.docs[99].id:null};
+  return {plans:plansOf(settings),mpActivity,requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data())})),next:page.size>100?page.docs[99].id:null};
  }
  if(a==='club-products'){
   const q=db.collection('recetas').orderBy('__name__').limit(101),page=await (key(body.after)?q.startAfter(body.after):q).get();
