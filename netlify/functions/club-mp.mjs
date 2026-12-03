@@ -1,3 +1,4 @@
+import {tryClubWallet} from './lib/club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
 import {runClubReconciliation} from './lib/club-mp-reconcile.mjs';
 import {admin,authorize,hash,productionOrigin,sendToDevices} from './lib/push-admin.mjs';
@@ -27,10 +28,11 @@ export default async function(request){
    const result=await sendToDevices(svc,origin,{id:'club-push-test-'+randomUUID(),path:'/fidelizacion.html',title:'Club Dulce Sall · Prueba de aviso',body:'Notificación de prueba. No se generó ningún pago ni membresía.'},{uid});
    return json(200,{ok:true,...result,message:result.delivered?'FCM aceptó '+result.delivered+' envíos. Confirmá si llegaron a tus dispositivos.':'No se encontró un dispositivo habilitado para este usuario en este entorno.'});
   }
-  if(body.action==='admin-sync-member'){
+  if(body.action==='admin-sync-member'||body.action==='admin-sync-wallet'){
    const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
    if(profile.rol!=='master'||typeof body.id!=='string'||!(/^[a-f0-9]{64}$/.test(body.id)))return json(403,{ok:false});
    const ref=db.collection('dsLoyaltyMembersTest').doc(body.id);
+   if(body.action==='admin-sync-wallet'){const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')return json(404,{ok:false,message:'Cliente no encontrado.'});return json(200,{ok:true,...await tryClubWallet({db,ref,origin,force:true})});}
    return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
   }
   if(typeof body.token!=='string'||!(/^[a-f0-9]{64}$/.test(body.token)))return json(403,{ok:false,message:'Tarjeta inválida.'});
