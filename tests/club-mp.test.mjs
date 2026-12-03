@@ -1,3 +1,4 @@
+import {eligibleMember} from '../netlify/functions/lib/club-mp-reconcile.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
@@ -72,4 +73,13 @@ test('new payment notification only for approved and uncounted payment',()=>{
  assert.equal(paymentNotice(p).amountCents,1500000);
  assert.equal(paymentNotice({...p,counted:true}),null);
  assert.equal(paymentNotice({...p,approved:false}),null);
+});
+
+test('backup only selects registered members of the exact preview and known subscription states',()=>{
+ const m={origin:'test',state:'registered',clubMp:{status:'authorized'}};
+ assert.equal(eligibleMember(m,'test'),true);
+ assert.equal(eligibleMember({...m,clubMp:{status:'pending'}},'test'),true);
+ assert.equal(eligibleMember({...m,clubMp:{status:'failed'}},'test'),false);
+ assert.equal(eligibleMember({...m,state:'retired'},'test'),false);
+ assert.equal(eligibleMember(m,'other'),false);
 });
