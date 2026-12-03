@@ -135,6 +135,11 @@ export function validateInvoice(invoice,payment,attempt){
  if(invoice.currency_id!=='ARS'||cents(invoice.transaction_amount)!==attempt.priceCents||payment.currency_id!=='ARS'||cents(payment.transaction_amount)!==attempt.priceCents||String(invoice.payment?.id)!==String(payment.id)||invoice.preapproval_id!==attempt.id)fail(409,'La factura y el pago no coinciden con la suscripción.');
  return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
 }
+export const mpActivityRef=(db,origin)=>db.collection('dsClubMpActivityTest').doc(hash(origin));
+export function paymentNotice({approved,counted,paymentId,amountCents,planName,memberName,at}){
+ if(!approved||counted)return null;
+ return {paymentId,amountCents,planName,memberName,at,simulated:true};
+}
 export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expectedPaymentId}){
  await requireTestSeller();
  if(!/^\d{1,30}$/.test(id))fail(400,'Factura inválida.');
@@ -175,8 +180,12 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
   if(!approved&&prior?.counted&&club?.source==='mp-test'&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
   tx.update(ref,patch);
   tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:true});
-  if(firstApproval)tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
-  return {status,simulated:true};
+  const notice=paymentNotice({approved,counted:prior?.counted,paymentId:pid,amountCents:latest.priceCents,planName:latest.planName,memberName:String(m.name||'Socio').slice(0,100),at:Date.now()});
+  if(firstApproval){
+   tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
+   tx.set(mpActivityRef(db,origin),{lastPayment:notice},{merge:true});
+  }
+  return {status,simulated:true,firstApproval,notice};
  });
 }
 
