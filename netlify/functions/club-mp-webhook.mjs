@@ -7,7 +7,7 @@ export default async function(request){
  if(!config.ready)return new Response('Configuration',{status:503});
  try{
   const id=url.searchParams.get('data.id')||'',signature=request.headers.get('x-signature'),requestId=request.headers.get('x-request-id');
-  if(!verifySignature({id,requestId,signature,secret:config.secret}))return new Response('Signature',{status:401});
+  if(!verifySignature({id,requestId,signature,secret:config.secret})){console.warn('club-mp webhook: firma inválida');return new Response('Signature',{status:401});}
   const raw=await request.text();if(raw.length>32000)return new Response('Size',{status:413});
   const body=JSON.parse(raw);
   if(String(body.data?.id)!==id)return new Response('ID',{status:400});
@@ -15,5 +15,5 @@ export default async function(request){
   if(body.type==='subscription_preapproval')await reconcileSubscription({db,origin,id});
   else if(body.type==='subscription_authorized_payment')await reconcileInvoice({db,origin,id});
   return new Response('OK',{status:200});
- }catch{return new Response('Retry',{status:503});}
+ }catch(e){console.warn('club-mp webhook: conciliación pendiente',{status:e.status||503,providerStatus:e.providerStatus||null});return new Response('Retry',{status:503});}
 }
