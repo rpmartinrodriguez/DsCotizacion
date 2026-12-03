@@ -111,7 +111,7 @@ export async function reconcileSubscription({db,origin,id}){
   if(!m||m.origin!==origin||m.state!=='registered'||m.clubMp?.reference!==d.external_reference||(m.clubMp.id&&m.clubMp.id!==id))return {ignored:true};
   if(d.auto_recurring?.currency_id!=='ARS'||cents(d.auto_recurring?.transaction_amount)!==attempt.priceCents)fail(409,'Importe o moneda no coinciden.');
   const status=['pending','authorized','paused','cancelled'].includes(d.status)?d.status:'review';
-  const state={...m.clubMp,id,status,nextPaymentAt:Date.parse(d.next_payment_date)||null,updatedAt:Date.now()};
+  const state={...m.clubMp,id,status,nextPaymentAt:status==='cancelled'?null:Date.parse(d.next_payment_date)||null,updatedAt:Date.now()};
   if(status==='pending'&&d.init_point){try{state.checkoutUrl=checkoutUrl(d.init_point);}catch{}}
   if(status==='cancelled')state.cancelNotice={kind:'cancelled',key:id,title:'Renovación cancelada',body:attempt.planName+' · '+String(m.name||'Socio').slice(0,100)};
   tx.update(ref,{clubMp:state});tx.update(a,{id,status});
@@ -124,8 +124,18 @@ export async function reconcileSubscription({db,origin,id}){
 export async function cancelSubscription({db,ref,origin}){
  const m=(await ref.get()).data(),s=m?.clubMp;
  if(m?.origin!==origin||m.state!=='registered'||!validId(s?.id))fail(409,'No hay suscripción vinculada.');
- if(s.status!=='cancelled')await mp('/preapproval/'+encodeURIComponent(s.id),{method:'PUT',body:{status:'cancelled'}});
- return reconcileSubscription({db,origin,id:s.id});
+ await requireTestSeller();
+ const a=(await attemptRef(db,origin,s.reference).get()).data();
+ if(!a||a.origin!==origin||a.memberId!==ref.id||a.id!==s.id)fail(409,'No se pudo verificar la titularidad de la suscripción.');
+ const path='/preapproval/'+encodeURIComponent(s.id),provider=await mp(path);
+ if(provider.id!==s.id||provider.external_reference!==s.reference||provider.auto_recurring?.currency_id!=='ARS'||cents(provider.auto_recurring?.transaction_amount)!==a.priceCents)fail(409,'La suscripción informada por Mercado Pago no coincide.');
+ if(provider.status!=='cancelled'){
+  if(!['pending','authorized','paused'].includes(provider.status))fail(409,'Estado de suscripción no apto para cancelación.');
+  await mp(path,{method:'PUT',body:{status:'cancelled'}});
+ }
+ const result=await reconcileSubscription({db,origin,id:s.id});
+ if(result.ignored||result.status!=='cancelled')fail(409,'Mercado Pago aún no confirmó la cancelación. Sincronizá el estado antes de repetir.');
+ return result;
 }
 
 export function paidPeriod(debitDate){
