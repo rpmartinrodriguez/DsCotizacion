@@ -1,6 +1,7 @@
 const $=id=>document.getElementById('p-'+id);
 let token=location.hash.slice(1);const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);if(mpTest&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(/^[a-f0-9]{64}$/.test(saved||'')){token=saved;history.replaceState(null,'',location.pathname+'#'+token);}}catch{}}const publicEntry=!token;
-const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null;
+const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='';
+if(mpTest){$('test-banner').hidden=false;$('back-web').hidden=true;if(selectedPlan)$('register-submit').textContent='Continuar a la contratación';}
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
 const dateParts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
@@ -12,7 +13,7 @@ async function api(action,data={}){
 }
 function error(e){status(e.message);if(e.status===410){$('card').hidden=true;$('register').hidden=true;$('new').hidden=false;walletUrl='';walletReady=false;}}
 function show(d){
- registeredCard=d.state==='registered';currentRequest=d.clubRequest||null;renderOffer();if(mpTest&&registeredCard)loadMp().catch(e=>{$('mp-state').textContent=e.message;});
+ registeredCard=d.state==='registered';currentRequest=d.clubRequest||null;renderOffer();if(mpTest&&registeredCard)loadMp().catch(()=>{});
  const club=$('club');club.replaceChildren();club.hidden=!d.club;if(d.club){const add=(tag,t)=>{const n=document.createElement(tag);n.textContent=t;club.append(n);};add('small','CLUB DULCE SALL');add('strong',d.club.name);add('p',d.club.status==='active'?'Membresía vigente hasta '+new Date(d.club.endAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Membresía no vigente');for(const b of d.club.benefits||[])add('p',b.type&&b.type!=='product'?b.label+(b.conditions?' · '+b.conditions:''):b.label+' · '+b.remaining+'/'+b.limit+' disponibles');}
  const p=d.program||{goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000},n=d.stamps||0;
  $('client').textContent=d.name||'';$('stamps').textContent=n+' / '+p.goal+' sellos';$('purchases').textContent=(d.purchaseCount||0)+' compras';
@@ -21,7 +22,7 @@ function show(d){
  $('rule').textContent=(p.mode==='amount'?'Un sello cada $'+p.perAmount.toLocaleString('es-AR'):'Un sello por compra')+(p.minimum?' · mínimo $'+p.minimum.toLocaleString('es-AR'):'');
  const latest=d.latestNotice;$('latest').hidden=!latest;if(latest){$('latest-title').textContent=latest.title;$('latest-message').textContent=latest.message;$('latest-date').textContent=new Date(latest.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});}
  const coupons=$('coupons');coupons.replaceChildren();coupons.hidden=!(d.coupons||[]).length;for(const c of d.coupons||[]){const a=document.createElement('article');a.className='loyal-coupon';for(const [tag,value] of [['small','CUPÓN PERSONAL · UN CANJE'],['strong',c.title],['p',c.message],['small','Válido hasta '+new Date(c.expiresAt).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})]]){const el=document.createElement(tag);el.textContent=value;a.append(el);}coupons.append(a);}
- const registered=d.state==='registered';document.body.classList.toggle('loyal-registered',registered);$('register').hidden=registered;$('card').hidden=!registered;walletReady=d.googleReady===true;$('apple').hidden=d.appleReady!==true;$('apple-status').textContent=d.appleReady?'Apple Wallet disponible para iPhone.':'Apple Wallet: pendiente de habilitación.';$('google').hidden=!walletReady;$('optout').hidden=!d.consent;status(registered?'¡Tu tarjeta está lista!':'Completá tus datos para obtener tu tarjeta.');if(registered&&!walletReady)$('wallet-status').textContent='Tu tarjeta digital ya está generada. Google Wallet todavía no está habilitada.';
+ const registered=d.state==='registered';document.body.classList.toggle('loyal-registered',registered);$('register').hidden=registered;$('card').hidden=!registered;walletReady=d.googleReady===true;$('apple').hidden=d.appleReady!==true;$('apple-status').textContent=d.appleReady?'Apple Wallet disponible para iPhone.':'Apple Wallet: pendiente de habilitación.';$('google').hidden=!walletReady;$('optout').hidden=!d.consent;status(registered?(mpTest&&selectedPlan&&d.club?.status!=='active'?'Datos registrados. Falta autorizar tu suscripción.':'¡Tu tarjeta está lista!'):'Completá tus datos para obtener tu tarjeta.');if(registered&&!walletReady)$('wallet-status').textContent='Tu tarjeta digital ya está generada. Google Wallet todavía no está habilitada.';
 }
 async function prepareWallet(){
  if(!walletReady||walletUrl||preparing)return;
@@ -44,13 +45,15 @@ function renderOffer(){
  if(!selectedPlan)return;
  $('offer').hidden=false;
  $('existing').hidden=registeredCard;
- $('request').hidden=!registeredCard||!offer;
- if(!offer)return;
+ $('request').hidden=mpTest||!registeredCard||!offer;
+ if(mpTest){$('offer-note').textContent='Débito mensual automático mediante Mercado Pago. Los beneficios se activan únicamente después de confirmar el pago de prueba.';}
+ if(!offer){$('mp-test').hidden=true;$('request-status').textContent=offerError||'Consultando plan…';return;}
  $('offer-name').textContent=offer.name;
- $('offer-price').textContent=(offer.priceCents/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'})+' / '+offer.periodDays+' días';
+ $('offer-price').textContent=(offer.priceCents/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'})+(mpTest?' / mes':' / '+offer.periodDays+' días');
  $('offer-benefits').replaceChildren();
  for(const b of offer.benefits||[]){const li=document.createElement('li');li.textContent=b;$('offer-benefits').append(li);}
  const pending=currentRequest?.planId===offer.id&&currentRequest?.priceCents===offer.priceCents;
+ if(mpTest){renderMpOffer();return;}
  $('request').hidden=!registeredCard||pending;
  $('request-status').textContent=pending?'Solicitud recibida. Acercate al local para confirmar el pago. Tus beneficios todavía no están activos.':registeredCard?'Confirmá tu solicitud para que podamos gestionarla en el local.':'Registrate o usá tu tarjeta existente para continuar.';
 }
@@ -62,11 +65,11 @@ async function loadOffer(){
   if(!r.ok||!d.ok)throw Error('No pudimos consultar el plan.');
   offer=d.plans.find(p=>p.id===selectedPlan)||null;
   if(!offer)throw Error('Este plan ya no está disponible. Podés volver a la web y elegir otro.');
-  renderOffer();
- }catch(e){offer=null;$('request').hidden=true;$('request-status').textContent=e.message;}
+  offerError='';renderOffer();
+ }catch(e){offer=null;offerError=e.message;renderOffer();}
 }
 $('request').onclick=()=>run($('request'),async()=>{
- if(!registeredCard||!offer)return;
+ if(mpTest||!registeredCard||!offer)return;
  try{const d=await api('club-request',{planId:offer.id,expectedCents:offer.priceCents,confirm:true});currentRequest=d.clubRequest;renderOffer();}
  catch(e){await loadOffer();$('request-status').textContent=e.message;}
 });
@@ -74,21 +77,34 @@ $('existing-open').onclick=()=>{
  try{const u=new URL($('existing-url').value.trim());if(u.origin!==location.origin||u.pathname!=='/mi-tarjeta.html'||!/^[a-f0-9]{64}$/.test(u.hash.slice(1)))throw Error('Pegá el enlace privado válido de tu tarjeta.');location.assign(location.pathname+location.search+u.hash);}
  catch(e){$('request-status').textContent='Pegá el enlace privado válido de tu tarjeta o consultá en el local.';}
 };
-if(selectedPlan){renderOffer();loadOffer().then(()=>{if(mpTest&&registeredCard)loadMp().catch(()=>{});});}
+if(selectedPlan){renderOffer();loadOffer();}
 
 async function mpApi(action,data={}){
  const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...data})});
  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo consultar Mercado Pago.');return d;
 }
-async function loadMp(sync=false){
- if(!mpTest||!registeredCard)return;
- $('mp-status').hidden=false;
- const d=await mpApi(sync?'sync':'status'),s=d.subscription;
- const names={creating:'En verificación',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',review:'Requiere revisión'};
- $('mp-state').textContent=s? s.planName+' · '+(names[s.status]||s.status)+(s.lastPaymentStatus?' · Último pago: '+s.lastPaymentStatus:''):'Sin suscripción vinculada.';
- $('mp-cancel').hidden=!s||!['pending','authorized','paused'].includes(s.status);
- $('mp-test').hidden=!offer||d.configured===false||Boolean(s&&!['cancelled','pending'].includes(s.status))||Boolean(s?.status==='pending'&&s.planId!==offer.id);
+function renderMpOffer(){
+ if(!mpTest||!selectedPlan||!offer)return;
+ const sub=mpState?.subscription;
+ const allowed=mpState?.configured===true&&(!sub||sub.status==='cancelled'||(sub.status==='pending'&&sub.planId===offer.id));
+ $('request').hidden=true;
+ $('mp-test').hidden=!registeredCard||!allowed||mpChecking;
+ $('mp-retry').hidden=!registeredCard||mpChecking||(!mpError&&mpState?.configured!==false);
+ $('request-status').textContent=!registeredCard?'Registrate o usá tu tarjeta existente para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?'Mercado Pago no está habilitado en este entorno. Reintentá o consultá con administración.':allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
 }
+async function loadMp(sync=false){
+ if(!mpTest||!registeredCard||mpChecking)return;
+ mpChecking=true;mpError='';$('mp-status').hidden=false;renderMpOffer();
+ try{
+  if(sync)await mpApi('sync');
+  mpState=await mpApi('status');const s=mpState.subscription;
+  const names={creating:'En verificación',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',review:'Requiere revisión'};
+  $('mp-state').textContent=s?s.planName+' · '+(names[s.status]||s.status)+(s.lastPaymentStatus?' · Último pago: '+s.lastPaymentStatus:''):'Sin suscripción vinculada.';
+  $('mp-cancel').hidden=!s||!['pending','authorized','paused'].includes(s.status);
+ }catch(e){mpError=e.message;mpState=null;$('mp-state').textContent=e.message;}
+ finally{mpChecking=false;renderMpOffer();}
+}
+$('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
 $('mp-start').onclick=()=>run($('mp-start'),async()=>{
  if(!mpTest||!registeredCard||!offer||!$('mp-consent').checked)throw Error('Confirmá las condiciones de la suscripción de prueba.');
  const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,email:$('mp-email').value,confirm:true});
