@@ -1,5 +1,5 @@
 import {createHmac,timingSafeEqual,randomUUID} from 'node:crypto';
-import {hash} from './push-admin.mjs';
+import {hash,admin,dispatchOnce,money} from './push-admin.mjs';
 import {clubDate} from '../../../shared/club-core.mjs';
 import {clubSettingsRef,publicPlans} from './club-web.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -103,7 +103,7 @@ export async function reconcileSubscription({db,origin,id}){
  const d=await mp('/preapproval/'+encodeURIComponent(id));
  if(d.id!==id||!/^dsclub-[a-f0-9-]{36}$/.test(d.external_reference||''))return {ignored:true};
  const a=attemptRef(db,origin,d.external_reference);
- return db.runTransaction(async tx=>{
+ const result=await db.runTransaction(async tx=>{
   const attempt=(await tx.get(a)).data();
   if(!attempt||attempt.origin!==origin)return {ignored:true};
   const ref=db.collection('dsLoyaltyMembersTest').doc(attempt.memberId),m=(await tx.get(ref)).data();
@@ -112,9 +112,12 @@ export async function reconcileSubscription({db,origin,id}){
   const status=['pending','authorized','paused','cancelled'].includes(d.status)?d.status:'review';
   const state={...m.clubMp,id,status,nextPaymentAt:Date.parse(d.next_payment_date)||null,updatedAt:Date.now()};
   if(status==='pending'&&d.init_point){try{state.checkoutUrl=checkoutUrl(d.init_point);}catch{}}
+  if(status==='cancelled')state.cancelNotice={kind:'cancelled',key:id,title:'Renovación cancelada',body:attempt.planName+' · '+String(m.name||'Socio').slice(0,100)};
   tx.update(ref,{clubMp:state});tx.update(a,{id,status});
-  return {status};
+  return {status,notification:status==='cancelled'?state.cancelNotice:null};
  });
+ await sendClubNotice(db,origin,result.notification);
+ return result;
 }
 export async function cancelSubscription({db,ref,origin}){
  const m=(await ref.get()).data(),s=m?.clubMp;
@@ -136,6 +139,10 @@ export function validateInvoice(invoice,payment,attempt){
  return payment.status==='approved'&&payment.status_detail==='accredited'&&Number(payment.transaction_amount_refunded||0)===0;
 }
 export const mpActivityRef=(db,origin)=>db.collection('dsClubMpActivityTest').doc(hash(origin));
+export async function sendClubNotice(db,origin,n){
+ if(!n)return;
+ try{await dispatchOnce({...admin(),db},origin,{id:'club-mp-test-'+n.kind+'-'+n.key,path:'/fidelizacion.html',title:'Club Dulce Sall · '+n.title+' (prueba)',body:n.body});}catch{console.warn('club-mp: push pendiente o no entregado');}
+}
 export function paymentNotice({approved,counted,paymentId,amountCents,planName,memberName,at}){
  if(!approved||counted)return null;
  return {paymentId,amountCents,planName,memberName,at,simulated:true};
@@ -157,7 +164,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
  const payment=/^\d{1,30}$/.test(pid)?await mp('/v1/payments/'+pid):null;
  const ref=db.collection('dsLoyaltyMembersTest').doc(attempt.memberId);
  const log=db.collection('dsClubMpInvoicesTest').doc(hash(origin+'|'+id));
- return db.runTransaction(async tx=>{
+ const result=await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data(),latest=(await tx.get(a)).data(),prior=(await tx.get(log)).data();
   if(m?.state!=='registered'||m.origin!==origin||m.clubMp?.reference!==sub.external_reference||!latest||latest.id!==invoice.preapproval_id)return {ignored:true};
   const approved=payment?validateInvoice(invoice,payment,latest):false;
@@ -179,14 +186,19 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
   // A reversed payment must not leave the corresponding simulated membership active.
   if(!approved&&prior?.counted&&club?.source==='mp-test'&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
   tx.update(ref,patch);
-  tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:true});
+  const notifications={...(prior?.notifications||{})};
+  if(firstApproval)notifications.approved={kind:'payment',key:pid,title:'Pago aprobado',body:money(latest.priceCents/100)+' · '+latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
+  if(['rejected','refunded','charged_back'].includes(status)&&pid&&!notifications[status])notifications[status]={kind:status,key:pid,title:({rejected:'Pago rechazado',refunded:'Pago devuelto',charged_back:'Contracargo'})[status],body:latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
+  tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:true,notifications});
   const notice=paymentNotice({approved,counted:prior?.counted,paymentId:pid,amountCents:latest.priceCents,planName:latest.planName,memberName:String(m.name||'Socio').slice(0,100),at:Date.now()});
   if(firstApproval){
    tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
    tx.set(mpActivityRef(db,origin),{lastPayment:notice},{merge:true});
   }
-  return {status,simulated:true,firstApproval,notice};
+  return {status,simulated:true,firstApproval,notice,notification:notifications[status]||null};
  });
+ await sendClubNotice(db,origin,result.notification);
+ return result;
 }
 
 async function markAttemptFailed({db,ref,origin,reference,reason,providerStatus=null}){
