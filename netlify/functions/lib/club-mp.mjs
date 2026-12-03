@@ -10,13 +10,23 @@ export function mpConfig(env=process.env){
  const token=String(env.CLUB_MP_TEST_ACCESS_TOKEN||'').trim(),secret=String(env.CLUB_MP_TEST_WEBHOOK_SECRET||'').trim();
  return {token,secret,ready:/^(TEST-|APP_USR-).+/.test(token)&&Boolean(secret),requiresTestSeller:token.startsWith('APP_USR-')};
 }
+export function providerRejectionHint(data){
+ const raw=[data?.message,data?.error,...(Array.isArray(data?.cause)?data.cause.flatMap(c=>[c?.code,c?.description]):[])].filter(v=>typeof v==='string').join(' ').toLowerCase();
+ if(/both payer and collector|payer.*collector.*(?:test|real)|collector.*payer.*(?:test|real)/.test(raw))return 'El comprador y el vendedor deben pertenecer al mismo entorno (ambos de prueba). Usá una cuenta compradora de prueba de Argentina.';
+ if(/payer.*(?:email|e-mail)|(?:email|e-mail).*payer|payer.*(?:not found|invalid|does not exist)/.test(raw))return 'Mercado Pago informó un problema con la identificación o correo del comprador. Usá el correo de una cuenta compradora de prueba.';
+ if(/back_url|back url/.test(raw))return 'Mercado Pago rechazó la URL de retorno. Requiere revisión de la integración.';
+ if(/card_token|card token/.test(raw))return 'Mercado Pago informó un problema con el medio de pago requerido. Requiere revisión de la integración.';
+ if(/auto_recurring|frequency|transaction_amount|currency_id/.test(raw))return 'Mercado Pago rechazó la configuración del importe, moneda o recurrencia. Requiere revisión de la integración.';
+ if(/access.token|unauthorized|forbidden|permission/.test(raw))return 'Mercado Pago rechazó las credenciales o permisos de la integración.';
+ return 'Mercado Pago no proporcionó un motivo reconocido. No podemos atribuir el rechazo al correo.';
+}
 export async function mp(path,{method='GET',body,config=mpConfig()}={}){
  if(!config.ready)fail(503,'Configurá las credenciales de prueba de Mercado Pago.');
  if(method!=='GET')await requireTestSeller(config);
  let r;
  try{r=await fetch('https://api.mercadopago.com'+path,{method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});}catch{fail(503,'Mercado Pago no respondió. No repitas una contratación sin verificar su estado.');}
  const d=await r.json().catch(()=>null);
- if(!r.ok||!d){const err=Object.assign(Error('Mercado Pago no confirmó la operación (HTTP '+r.status+').'),{status:502,providerStatus:r.status,definiteRejection:method==='POST'&&path==='/preapproval'&&[400,401,403,422].includes(r.status)&&Boolean(d)&&!d.id});throw err;}
+ if(!r.ok||!d){const err=Object.assign(Error('Mercado Pago no confirmó la operación (HTTP '+r.status+').'),{status:502,providerStatus:r.status,providerHint:providerRejectionHint(d),definiteRejection:method==='POST'&&path==='/preapproval'&&[400,401,403,422].includes(r.status)&&Boolean(d)&&!d.id});throw err;}
  return d;
 }
 export function isTestSeller(account){
@@ -76,7 +86,7 @@ export async function createSubscription({db,ref,origin,body}){
  // On an ambiguous timeout the attempt stays locked for reconciliation, never automatically retried.
  let d;
  try{d=await mp('/preapproval',{method:'POST',body:checkoutBody({plan:result.plan,email,reference,origin}),config});}
- catch(e){if(e.definiteRejection){await markAttemptFailed({db,ref,origin,reference,reason:'provider_rejected',providerStatus:e.providerStatus});fail(422,'Mercado Pago rechazó la creación (HTTP '+e.providerStatus+'). Revisá el correo del comprador de prueba y reintentá.');}throw e;}
+ catch(e){if(e.definiteRejection){await markAttemptFailed({db,ref,origin,reference,reason:'provider_rejected',providerStatus:e.providerStatus});fail(422,'Mercado Pago rechazó la creación (HTTP '+e.providerStatus+'). '+e.providerHint);}throw e;}
  if(!validId(d.id)||d.external_reference!==reference)fail(502,'No se pudo validar la suscripción creada.');
  const url=checkoutUrl(d.init_point);
  await db.runTransaction(async tx=>{
