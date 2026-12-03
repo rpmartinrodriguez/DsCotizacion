@@ -1,9 +1,10 @@
+import {canSyncClubWallet,tryClubWallet,clubWalletStatus} from './club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
 import {hash} from './push-admin.mjs';
 import {requireTestSeller,syncMemberPayments,mpActivityRef} from './club-mp.mjs';
 export const testOrigin='https://deploy-preview-35--dulce-app.netlify.app';
 export function eligibleMember(m,origin){
- return m?.origin===origin&&m.state==='registered'&&['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status);
+ return m?.origin===origin&&m.state==='registered'&&(['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status)||(canSyncClubWallet(m,origin)&&Boolean(m.club||m.clubWalletSync)&&clubWalletStatus(m).status==='pending'));
 }
 export async function runClubReconciliation({db,origin}){
  if(origin!==testOrigin||process.env.CONTEXT==='production')throw Object.assign(Error('Conciliación disponible solo en la prueba 35.'),{status:403});
@@ -24,7 +25,8 @@ export async function runClubReconciliation({db,origin}){
   for(const d of page.docs){
    scanned++;cursor=d.id;
    if(eligibleMember(d.data(),origin)){
-    try{const r=await syncMemberPayments({db,ref:d.ref,origin});checked++;approved+=r.approved||0;}catch(e){errors++;console.warn('club reconciliation member error',{status:e.status||503,stage:e.stage||null});}
+    try{if(['pending','authorized','paused','cancelled','creating'].includes(d.data().clubMp?.status)){const r=await syncMemberPayments({db,ref:d.ref,origin});approved+=r.approved||0;}checked++;}catch(e){errors++;console.warn('club reconciliation member error',{status:e.status||503,stage:e.stage||null});}
+    const wallet=await tryClubWallet({db,ref:d.ref,origin});if(wallet.status==='pending')errors++;
     break; // bound execution to one subscriber per invocation
    }
   }
