@@ -16,7 +16,7 @@ export async function mp(path,{method='GET',body,config=mpConfig()}={}){
  let r;
  try{r=await fetch('https://api.mercadopago.com'+path,{method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});}catch{fail(503,'Mercado Pago no respondió. No repitas una contratación sin verificar su estado.');}
  const d=await r.json().catch(()=>null);
- if(!r.ok||!d)fail(502,'Mercado Pago no confirmó la operación (HTTP '+r.status+').');
+ if(!r.ok||!d){const err=Object.assign(Error('Mercado Pago no confirmó la operación (HTTP '+r.status+').'),{status:502,providerStatus:r.status,definiteRejection:method==='POST'&&path==='/preapproval'&&[400,401,403,422].includes(r.status)&&Boolean(d)&&!d.id});throw err;}
  return d;
 }
 export function isTestSeller(account){
@@ -62,7 +62,7 @@ export async function createSubscription({db,ref,origin,body}){
   if(!p||p.priceCents!==body.expectedCents)fail(409,'El plan o precio cambió.');
   if(m.club?.status==='active'&&m.club.endAt>Date.now())fail(409,'Ya tenés una membresía vigente.');
   const old=m.clubMp;
-  if(old&&old.status!=='cancelled'){
+  if(old&&!['cancelled','failed'].includes(old.status)){
    if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl)return {existing:old.checkoutUrl};
    fail(409,'Ya existe una contratación o intento pendiente. Verificá su estado antes de iniciar otro.');
   }
@@ -74,7 +74,9 @@ export async function createSubscription({db,ref,origin,body}){
  });
  if(result.existing)return {checkoutUrl:result.existing};
  // On an ambiguous timeout the attempt stays locked for reconciliation, never automatically retried.
- const d=await mp('/preapproval',{method:'POST',body:checkoutBody({plan:result.plan,email,reference,origin}),config});
+ let d;
+ try{d=await mp('/preapproval',{method:'POST',body:checkoutBody({plan:result.plan,email,reference,origin}),config});}
+ catch(e){if(e.definiteRejection){await markAttemptFailed({db,ref,origin,reference,reason:'provider_rejected',providerStatus:e.providerStatus});fail(422,'Mercado Pago rechazó la creación (HTTP '+e.providerStatus+'). Revisá el correo del comprador de prueba y reintentá.');}throw e;}
  if(!validId(d.id)||d.external_reference!==reference)fail(502,'No se pudo validar la suscripción creada.');
  const url=checkoutUrl(d.init_point);
  await db.runTransaction(async tx=>{
@@ -99,6 +101,7 @@ export async function reconcileSubscription({db,origin,id}){
   if(d.auto_recurring?.currency_id!=='ARS'||cents(d.auto_recurring?.transaction_amount)!==attempt.priceCents)fail(409,'Importe o moneda no coinciden.');
   const status=['pending','authorized','paused','cancelled'].includes(d.status)?d.status:'review';
   const state={...m.clubMp,id,status,nextPaymentAt:Date.parse(d.next_payment_date)||null,updatedAt:Date.now()};
+  if(status==='pending'&&d.init_point){try{state.checkoutUrl=checkoutUrl(d.init_point);}catch{}}
   tx.update(ref,{clubMp:state});tx.update(a,{id,status});
   return {status};
  });
@@ -163,4 +166,49 @@ export async function reconcileInvoice({db,origin,id}){
   if(firstApproval)tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
   return {status,simulated:true};
  });
+}
+
+async function markAttemptFailed({db,ref,origin,reference,reason,providerStatus=null}){
+ const a=attemptRef(db,origin,reference);
+ return db.runTransaction(async tx=>{
+  const m=(await tx.get(ref)).data(),old=(await tx.get(a)).data();
+  if(m?.origin!==origin||m.state!=='registered'||m.clubMp?.reference!==reference||m.clubMp.status!=='creating'||m.clubMp.id||!old||old.id)return false;
+  const patch={status:'failed',failureReason:reason,providerStatus,updatedAt:Date.now()};
+  tx.update(ref,{clubMp:{...m.clubMp,...patch}});tx.update(a,patch);return true;
+ });
+}
+export function scanPage(response,reference,offset,limit){
+ const rows=response?.results,p=response?.paging;
+ if(!Array.isArray(rows)||!Number.isSafeInteger(p?.total)||p.total<0||Number(p.offset)!==offset||rows.length>limit)fail(503,'Mercado Pago no devolvió una búsqueda completa. No se habilitó otro intento.');
+ const matches=rows.filter(x=>x.external_reference===reference);
+ if(matches.length>1)fail(409,'Hay más de una suscripción para este intento. Requiere revisión.');
+ const done=offset+rows.length>=p.total;
+ if(!done&&rows.length!==limit)fail(503,'No se pudo completar la búsqueda de suscripciones.');
+ return {match:matches[0]||null,done,next:offset+rows.length,total:p.total};
+}
+export async function recoverSubscription({db,ref,origin,confirm=false}){
+ await requireTestSeller();
+ const m=(await ref.get()).data(),s=m?.clubMp;
+ if(m?.origin!==origin||m.state!=='registered')fail(403,'Tarjeta inválida.');
+ if(!s)return {status:'none'};
+ if(s.id)return reconcileSubscription({db,origin,id:s.id});
+ if(s.status==='failed')return {status:'failed'};
+ if(s.status!=='creating'||!/^dsclub-[a-f0-9-]{36}$/.test(s.reference||''))fail(409,'El intento requiere revisión.');
+ if(Date.now()-Number(s.createdAt||Date.now())<120000)fail(409,'El intento es reciente. Consultá nuevamente después de dos minutos.');
+ // Search the test seller's subscriptions, matching our unique reference exactly.
+ // Never use an email match or a partial scan to unlock a checkout.
+ const limit=50;let offset=0,total=null,found=null,complete=false;
+ for(let i=0;i<10;i++){
+  const data=await mp('/preapproval/search?limit='+limit+'&offset='+offset);
+  const page=scanPage(data,s.reference,offset,limit);
+  if(total!==null&&total!==page.total)fail(503,'La búsqueda cambió durante la consulta. Reintentá.');
+  total=page.total;
+  if(page.match){if(found)fail(409,'Se detectaron varias suscripciones. Requiere revisión.');found=page.match;}
+  if(page.done){complete=true;break;}offset=page.next;
+ }
+ if(!complete)fail(503,'La búsqueda excede el límite de prueba. Requiere revisión administrativa.');
+ if(found){if(!validId(found.id))fail(409,'Identificador no válido.');return reconcileSubscription({db,origin,id:found.id});}
+ if(!confirm)return {status:'creating',notFound:true};
+ if(!await markAttemptFailed({db,ref,origin,reference:s.reference,reason:'not_found_after_test_scan'}))fail(409,'El intento cambió. Consultá nuevamente.');
+ return {status:'failed'};
 }
