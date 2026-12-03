@@ -11,6 +11,10 @@ export function setupClub(api,root){
  let plans=[],rows=[],requests=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
  const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);
  $('mp-settings').hidden=!mpTest;
+ let tab='summary';
+ function setTab(t,filter){tab=t;for(const b of root.querySelectorAll('[data-club-tab]'))b.setAttribute('aria-pressed',String(b.dataset.clubTab===t));for(const p of root.querySelectorAll('[data-club-page]'))p.hidden=!p.dataset.clubPage.split(' ').includes(t);$('requests-panel').hidden=t==='subscriptions';if(t==='members'||t==='subscriptions'){$('filter').value=filter||(t==='subscriptions'?'mp':'all');$('member-editor').hidden=true;selected=null;renderMembers();}}
+ for(const b of root.querySelectorAll('[data-club-tab]'))b.onclick=()=>setTab(b.dataset.clubTab);
+ $('goto-settings').onclick=()=>setTab('settings');
  const status=t=>{$('status').textContent=t;};
  const run=async(btn,fn)=>{if(btn.disabled)return;btn.disabled=true;try{await fn();}catch(e){status(e.message);}finally{btn.disabled=false;}};
  function option(value,label){const o=el('option',label);o.value=value;return o;}
@@ -27,7 +31,8 @@ export function setupClub(api,root){
  }
  function renderMembers(){
   const q=$('search').value.trim().toLowerCase(),mode=$('filter').value,out=$('members');out.replaceChildren();
-  const matched=rows.filter(m=>[m.name,m.dni].join(' ').toLowerCase().includes(q)&&(mode==='all'||(mode==='active'?m.club?.status==='active':m.club?.status!=='active')));
+  const matches=m=>mode==='all'||mode==='active'&&m.club?.status==='active'||mode==='other'&&m.club?.status!=='active'||mode==='mp'&&Boolean(m.subscription)||mode==='authorized'&&m.subscription?.status==='authorized'||mode==='pending'&&['pending','creating','review','paused','failed'].includes(m.subscription?.status)||mode==='cancelled'&&m.subscription?.status==='cancelled'||mode==='rejected'&&m.subscription?.lastPaymentStatus==='rejected';
+  const matched=rows.filter(m=>[m.name,m.dni].join(' ').toLowerCase().includes(q)&&matches(m));
   for(const m of matched){
    const c=el('article',undefined,'club-member'),title=el('div');
    title.append(el('strong',m.name||'Cliente'),el('small','DNI '+(m.dni||'—')),el('span',m.club?.status==='active'?m.club.name+' · Activo hasta '+date(m.club.endAt):m.club?'Membresía no vigente':'Sin membresía'));
@@ -58,13 +63,30 @@ export function setupClub(api,root){
   $('mp-last-event').textContent=e?'Último Webhook: '+(labels[e.outcome]||mpLabel(e.outcome))+' · '+time(e.at)+' · ID '+e.resourceId:'Sin notificaciones verificadas desde esta actualización.';
   $('mp-last-payment').textContent=n?'Último cobro nuevo de prueba: '+money(n.amountCents)+' · '+n.planName+' · '+n.memberName+' · '+time(n.at):'Sin nuevos cobros registrados desde esta actualización.';
  }
+ function renderOverview(d){
+  const active=rows.filter(m=>m.club?.status==='active'),authorized=rows.filter(m=>m.subscription?.status==='authorized'),pending=rows.filter(m=>['pending','creating','review','paused','failed'].includes(m.subscription?.status)),out=$('overview');
+  out.replaceChildren();
+  for(const [label,value,target,filter,note] of [
+   ['Socios activos',String(active.length),'members','active','Clientes cargados'],
+   ['Cobros del mes',money(d.stats.incomeCents),'finance',null,'Brutos · incluye cobros manuales'],
+   ['Débitos autorizados',String(authorized.length),'subscriptions','authorized','Clientes cargados'],
+   ['Pendientes / revisión',String(pending.length),'subscriptions','pending','Clientes cargados'],
+   ['Pagos registrados',String(d.stats.payments),'finance',null,'Durante el mes'],
+   ['Contribución directa',money(d.stats.incomeCents-d.stats.costCents),'finance',null,'Antes de comisiones e impuestos']
+  ]){const b=el('button');b.type='button';b.append(el('span',label),el('strong',value),el('small',note));b.onclick=()=>setTab(target,filter);out.append(b);}
+  const chart=$('distribution');chart.replaceChildren();for(const p of plans){const count=active.filter(m=>m.club.planId===p.id).length,row=el('div',undefined,'club-chart-row'),track=el('div',undefined,'club-chart-track'),bar=el('span');bar.style.width=(active.length?count/active.length*100:0)+'%';track.append(bar);row.append(el('span',p.name),track,el('strong',String(count)));chart.append(row);}
+  $('overview-note').textContent=next?'Datos de las páginas cargadas. Cargá más clientes en Socios para completar el recuento.':'Datos de los clientes consultados en este entorno.';
+  const n=d.mpActivity?.lastPayment,e=d.mpActivity?.lastWebhook;
+  $('overview-activity').textContent=n?money(n.amountCents)+' · '+n.planName+' · '+n.memberName:e?'Último webhook: '+(e.outcome==='already-recorded'?'Pago ya registrado':e.outcome):'Sin actividad registrada desde la actualización.';
+  const r=d.mpActivity?.lastReconcile;$('mp-last-reconcile').textContent=r?'Último lote: '+new Date(r.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+r.checked+' consultados · '+r.errors+' errores':'Sin ejecución de conciliación de respaldo.';
+ }
  function renderStats(d){
   const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros del mes',money(d.stats.incomeCents)],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
   $('month').textContent='Mes '+d.month+' · Sólo movimientos del Club. No incluye costos fijos ni impuestos.';
  }
  async function load(append=false){
   if(loading)return;loading=true;
-  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderMpActivity(d);renderMembers();renderRequests(d);}finally{loading=false;}
+  try{const d=await api('club-list',append?{after:next}:{});plans=d.plans;next=d.next;rows=append?[...rows,...d.rows]:d.rows;renderPlans();renderStats(d);renderOverview(d);renderMpActivity(d);renderMembers();renderRequests(d);}finally{loading=false;}
  }
  function benefitRow(b={}){
   const row=el('div',undefined,'club-template-item');row.dataset.id=b.id||crypto.randomUUID();
@@ -85,9 +107,16 @@ export function setupClub(api,root){
  }
  $('plan-name').oninput=drawPlanPreview;$('plan-price').oninput=drawPlanPreview;
  function selectMember(m){
-  selected=m;paymentAttempt=null;const sub=m.subscription;$('mp-sync-member').hidden=!mpTest||!sub;$('mp-sync-result').textContent='';$('mp-member-state').hidden=!sub;$('mp-member-state').textContent=sub?'Mercado Pago: '+mpLabel(sub.status)+' · '+money(sub.priceCents)+(sub.lastPaymentStatus?' · Último pago: '+mpLabel(sub.lastPaymentStatus):'')+(sub.nextPaymentAt?' · Próxima renovación: '+date(sub.nextPaymentAt):''):'';$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';const pending=m.clubRequest;$('member-request').hidden=!pending;$('dismiss-request').hidden=!pending;$('member-request').textContent=pending?'Solicitud web: '+pending.planName+' · '+money(pending.priceCents)+' al solicitar. Verificá el precio vigente antes de cobrar.':'';const p=pending&&plans.find(p=>p.id===pending.planId&&p.active);$('member-plan').value=p?p.id:'';$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
+  selected=m;paymentAttempt=null;const sub=m.subscription;$('manual-fields').hidden=Boolean(sub&&!['cancelled','failed'].includes(sub.status));$('mp-sync-member').hidden=!mpTest||!sub;$('mp-sync-result').textContent='';$('mp-member-state').hidden=!sub;$('mp-member-state').textContent=sub?'Mercado Pago: '+mpLabel(sub.status)+' · '+money(sub.priceCents)+(sub.lastPaymentStatus?' · Último pago: '+mpLabel(sub.lastPaymentStatus):'')+(sub.nextPaymentAt?' · Próxima renovación: '+date(sub.nextPaymentAt):''):'';$('member-editor').hidden=false;$('member-name').textContent=m.name+' · DNI '+m.dni;$('member-state').textContent=m.club?.status==='active'?m.club.name+' · Vigente hasta '+date(m.club.endAt):'Sin membresía vigente';$('member-cancel').hidden=m.club?.status!=='active';const pending=m.clubRequest;$('member-request').hidden=!pending;$('dismiss-request').hidden=!pending;$('member-request').textContent=pending?'Solicitud web: '+pending.planName+' · '+money(pending.priceCents)+' al solicitar. Verificá el precio vigente antes de cobrar.':'';const p=pending&&plans.find(p=>p.id===pending.planId&&p.active);$('member-plan').value=p?p.id:'';$('member-price').textContent=p?money(p.priceCents)+' / 30 días':'Seleccioná un plan';$('member-benefits').replaceChildren();$('ledger').replaceChildren();for(const b of m.club?.benefits||[])$('member-benefits').append(el('p',clubBenefitType(b)==='product'?b.label+' · '+b.remaining+'/'+b.limit+' por '+freq[b.frequency]:clubBenefitLabel(b)));$('member-editor').scrollIntoView({block:'nearest',behavior:'smooth'});
  }
  async function updateSelected(result){const m={...selected,club:result.club,clubRequest:result.clubRequest??null};await load();selectMember(requests.find(x=>x.id===m.id)||rows.find(x=>x.id===m.id)||m);}
+ async function mpAdmin(action){
+  const user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
+  const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({action})});
+  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo completar la operación.');return d;
+ }
+ $('mp-test-push').onclick=()=>run($('mp-test-push'),async()=>{try{$('mp-test-result').textContent=(await mpAdmin('admin-test-push')).message;}catch(e){$('mp-test-result').textContent=e.message;}});
+ $('mp-run-reconcile').onclick=()=>run($('mp-run-reconcile'),async()=>{try{const d=await mpAdmin('admin-reconcile');$('mp-reconcile-result').textContent=d.message;await load();}catch(e){$('mp-reconcile-result').textContent=e.message;}});
  $('mp-check').onclick=()=>run($('mp-check'),async()=>{
   if(!mpTest)return;
   const user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
@@ -129,6 +158,6 @@ export function setupClub(api,root){
  });
  $('member-cancel').onclick=()=>run($('member-cancel'),async()=>{if(!selected||!confirm('¿Cancelar el acceso a beneficios desde ahora? No reintegra el importe pagado.'))return;await updateSelected(await api('club-cancel',{id:selected.id,confirm:true}));status('Membresía cancelada.');});
  $('close-member').onclick=()=>{$('member-editor').hidden=true;selected=null;paymentAttempt=null;};
- $('member-history').onclick=()=>run($('member-history'),async()=>{if(!selected)return;const out=$('ledger');out.replaceChildren();const d=await api('club-history',{id:selected.id});for(const v of d.items)out.append(el('p',new Date(v.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+(v.type==='payment'?'Cobro '+money(v.amountCents)+' · '+v.method:v.label+' · Costo '+money(v.costCents))));if(!d.items.length)out.append(el('p','Sin movimientos.'));if(d.limited)out.append(el('small','Consulta limitada a 100 registros.'));});
+ $('member-history').onclick=()=>run($('member-history'),async()=>{if(!selected)return;const out=$('ledger');out.replaceChildren();const d=await api('club-history',{id:selected.id});for(const v of d.items)out.append(el('p',new Date(v.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+(v.type==='mp-payment'?'Mercado Pago · '+money(v.amountCents)+' · '+mpLabel(v.status)+' · ID '+v.paymentId:v.type==='payment'?'Cobro '+money(v.amountCents)+' · '+v.method:v.label+' · Costo '+money(v.costCents))));if(!d.items.length)out.append(el('p','Sin movimientos.'));if(d.limited)out.append(el('small','Consulta limitada a 100 registros.'));});
  return {load:()=>load().catch(e=>status(e.message))};
 }
