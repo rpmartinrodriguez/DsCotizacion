@@ -1,5 +1,5 @@
 import {admin,authorize,hash,productionOrigin} from './lib/push-admin.mjs';
-import {mpConfig,mp,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
+import {mpConfig,mp,requireTestSeller,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export default async function(request){
  try{
@@ -12,6 +12,7 @@ export default async function(request){
    const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
    if(profile.rol!=='master')return json(403,{ok:false});
    if(!mpConfig().ready)return json(200,{ok:true,connected:false,mode:'test',message:'Faltan las credenciales de prueba o la clave Webhook.'});
+   await requireTestSeller();
    await mp('/preapproval/search?limit=1');
    return json(200,{ok:true,connected:true,mode:'test',message:'Mercado Pago respondió correctamente.'});
   }
@@ -19,7 +20,8 @@ export default async function(request){
   const ref=db.collection('dsLoyaltyMembersTest').doc(hash(body.token)),m=(await ref.get()).data();
   if(m?.origin!==origin||m.state!=='registered')return json(403,{ok:false,message:'Tarjeta inválida.'});
   if(body.action==='status'){
-   return json(200,{ok:true,configured:mpConfig().ready,subscription:subscriptionView(m)});
+   let configured=false;try{await requireTestSeller();configured=true;}catch{}
+   return json(200,{ok:true,configured,subscription:subscriptionView(m)});
   }
   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body})});
   if(body.action==='sync'){
