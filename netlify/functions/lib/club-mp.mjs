@@ -1,3 +1,4 @@
+import {tryClubWallet} from './club-wallet-sync.mjs';
 import {createHmac,timingSafeEqual,randomUUID} from 'node:crypto';
 import {hash,admin,dispatchOnce,money} from './push-admin.mjs';
 import {clubDate} from '../../../shared/club-core.mjs';
@@ -114,8 +115,9 @@ export async function reconcileSubscription({db,origin,id}){
   if(status==='pending'&&d.init_point){try{state.checkoutUrl=checkoutUrl(d.init_point);}catch{}}
   if(status==='cancelled')state.cancelNotice={kind:'cancelled',key:id,title:'Renovación cancelada',body:attempt.planName+' · '+String(m.name||'Socio').slice(0,100)};
   tx.update(ref,{clubMp:state});tx.update(a,{id,status});
-  return {status,notification:status==='cancelled'?state.cancelNotice:null};
+  return {status,memberId:ref.id,notification:status==='cancelled'?state.cancelNotice:null};
  });
+ if(result.status==='cancelled'&&result.memberId)await tryClubWallet({db,origin,ref:db.collection('dsLoyaltyMembersTest').doc(result.memberId)});
  await sendClubNotice(db,origin,result.notification);
  return result;
 }
@@ -197,6 +199,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
   }
   return {status,simulated:true,firstApproval,notice,notification:notifications[status]||null};
  });
+ if(!result.ignored)await tryClubWallet({db,origin,ref});
  await sendClubNotice(db,origin,result.notification);
  return result;
 }
