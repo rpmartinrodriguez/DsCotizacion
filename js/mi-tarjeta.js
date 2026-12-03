@@ -1,6 +1,6 @@
 const $=id=>document.getElementById('p-'+id);
 let token=location.hash.slice(1);const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);if(mpTest&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(/^[a-f0-9]{64}$/.test(saved||'')){token=saved;history.replaceState(null,'',location.pathname+'#'+token);}}catch{}}const publicEntry=!token;
-const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='';
+const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='',mpSubmitting=false;
 if(mpTest){$('test-banner').hidden=false;$('back-web').hidden=true;if(selectedPlan)$('register-submit').textContent='Continuar a la contratación';}
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
@@ -89,6 +89,7 @@ function renderMpOffer(){
  const allowed=mpState?.configured===true&&(!sub||sub.status==='cancelled'||(sub.status==='pending'&&sub.planId===offer.id));
  $('request').hidden=true;
  $('mp-test').hidden=!registeredCard||!allowed||mpChecking;
+ updateMpButton();
  $('mp-retry').hidden=!registeredCard||mpChecking||(!mpError&&mpState?.configured!==false);
  $('request-status').textContent=!registeredCard?'Registrate o usá tu tarjeta existente para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?'Mercado Pago no está habilitado en este entorno. Reintentá o consultá con administración.':allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
 }
@@ -105,12 +106,27 @@ async function loadMp(sync=false){
  finally{mpChecking=false;renderMpOffer();}
 }
 $('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
-$('mp-start').onclick=()=>run($('mp-start'),async()=>{
- if(!mpTest||!registeredCard||!offer||!$('mp-consent').checked)throw Error('Confirmá las condiciones de la suscripción de prueba.');
- const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,email:$('mp-email').value,confirm:true});
- try{sessionStorage.setItem('ds-club-mp-card',token);}catch{}
- location.assign(d.checkoutUrl);
-});
+function updateMpButton(){
+ const email=$('mp-email'),accepted=$('mp-consent').checked;
+ const validEmail=email.value.trim().length>0&&email.validity.valid;
+ const enabled=mpTest&&registeredCard&&Boolean(offer)&&!$('mp-test').hidden&&!mpChecking&&!mpSubmitting&&accepted&&validEmail;
+ $('mp-start').disabled=!enabled;
+ $('mp-start').style.opacity=enabled?'1':'.45';
+ $('mp-start').style.cursor=enabled?'pointer':'not-allowed';
+ $('mp-hint').textContent=mpSubmitting?'Preparando el pago seguro…':!validEmail?'Ingresá el correo electrónico del comprador.':!accepted?'Aceptá la renovación mensual para habilitar el botón.':'Continuarás en la plataforma segura de Mercado Pago.';
+}
+$('mp-consent').addEventListener('change',updateMpButton);
+$('mp-email').addEventListener('input',updateMpButton);
+$('mp-start').onclick=async()=>{
+ updateMpButton();if($('mp-start').disabled)return;
+ mpSubmitting=true;updateMpButton();
+ try{
+  const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,email:$('mp-email').value.trim(),confirm:true});
+  try{sessionStorage.setItem('ds-club-mp-card',token);}catch{}
+  location.assign(d.checkoutUrl);
+ }catch(e){$('mp-hint').textContent=e.message;mpSubmitting=false;await loadMp();updateMpButton();$('mp-hint').textContent=e.message;}
+};
+updateMpButton();
 $('mp-sync').onclick=()=>run($('mp-sync'),()=>loadMp(true));
 $('mp-cancel').onclick=()=>run($('mp-cancel'),async()=>{
  if(!confirm('¿Cancelar futuros débitos de prueba? El período pagado no se elimina.'))return;
