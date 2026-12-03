@@ -18,7 +18,7 @@ export function setupClub(api,root){
    const c=el('article',undefined,'club-plan');c.append(el('small',p.active?'HABILITADO':'BORRADOR / PAUSADO'),el('h3',p.name),el('strong',money(p.priceCents)+' / 30 días','club-price'));
    for(const b of p.benefits)c.append(el('p',clubBenefitLabel(b)));
    if(!p.benefits.length)c.append(el('p','Falta definir los beneficios.'));
-   const button=el('button','Editar plan');button.type='button';button.onclick=()=>run(button,()=>editPlan(p));c.append(button);out.append(c);
+   const button=el('button','Editar plan');button.type='button';button.onclick=()=>run(button,()=>editPlan(p));c.append(button);if(mpTest&&p.active){const link=el('a','Probar contratación');link.href='/mi-tarjeta.html?plan='+encodeURIComponent(p.id);link.target='_blank';link.rel='noopener noreferrer';c.append(link);}out.append(c);
   }
   const select=$('member-plan');select.replaceChildren(option('','Elegí un plan activo'));
   for(const p of plans.filter(p=>p.active))select.append(option(p.id,p.name+' · '+money(p.priceCents)));
