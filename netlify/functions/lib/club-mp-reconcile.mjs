@@ -1,0 +1,43 @@
+import {randomUUID} from 'node:crypto';
+import {hash} from './push-admin.mjs';
+import {requireTestSeller,syncMemberPayments,mpActivityRef} from './club-mp.mjs';
+export const testOrigin='https://deploy-preview-35--dulce-app.netlify.app';
+export function eligibleMember(m,origin){
+ return m?.origin===origin&&m.state==='registered'&&['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status);
+}
+export async function runClubReconciliation({db,origin}){
+ if(origin!==testOrigin||process.env.CONTEXT==='production')throw Object.assign(Error('Conciliación disponible solo en la prueba 35.'),{status:403});
+ await requireTestSeller();
+ const stateRef=db.collection('dsClubMpReconcileTest').doc(hash(origin)),lease=randomUUID(),now=Date.now();
+ const claim=await db.runTransaction(async tx=>{
+  const old=(await tx.get(stateRef)).data()||{};
+  if(old.leaseUntil>now)return null;
+  tx.set(stateRef,{lease,leaseUntil:now+120000,cursor:old.cursor||null},{merge:true});
+  return {cursor:old.cursor||null};
+ });
+ if(!claim)return {busy:true,message:'Ya hay una conciliación en curso.'};
+ let cursor=claim.cursor,scanned=0,checked=0,approved=0,errors=0,complete=false;
+ try{
+  let q=db.collection('dsLoyaltyMembersTest').where('origin','==',origin).orderBy('__name__').limit(15);
+  if(cursor)q=q.startAfter(cursor);
+  const page=await q.get();
+  for(const d of page.docs){
+   scanned++;cursor=d.id;
+   if(eligibleMember(d.data(),origin)){
+    try{const r=await syncMemberPayments({db,ref:d.ref,origin});checked++;approved+=r.approved||0;}catch(e){errors++;console.warn('club reconciliation member error',{status:e.status||503,stage:e.stage||null});}
+    break; // bound execution to one subscriber per invocation
+   }
+  }
+  complete=scanned===page.docs.length&&page.size<15;
+  if(complete)cursor=null;
+  return {checked,approved,errors,scanned,complete,message:'Conciliación de prueba: '+checked+' clientes consultados, '+approved+' pagos aprobados verificados, '+errors+' errores.'+(complete?' Recorrido finalizado.':' Hay más registros; ejecutá otro lote.')};
+ }finally{
+  await db.runTransaction(async tx=>{
+   const old=(await tx.get(stateRef)).data();
+   if(old?.lease!==lease)return;
+   const summary={at:Date.now(),checked,approved,errors,scanned,complete};
+   tx.set(stateRef,{leaseUntil:0,cursor,lastRun:summary},{merge:true});
+   tx.set(mpActivityRef(db,origin),{lastReconcile:summary},{merge:true});
+  });
+ }
+}
