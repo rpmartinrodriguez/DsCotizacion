@@ -187,7 +187,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
   if(!approved&&prior?.counted&&club?.source==='mp-test'&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
   tx.update(ref,patch);
   const notifications={...(prior?.notifications||{})};
-  if(firstApproval)notifications.approved={kind:'payment',key:pid,title:'Pago aprobado',body:money(latest.priceCents/100)+' · '+latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
+  if(firstApproval)notifications.approved={kind:'payment',key:pid,title:club?.source==='mp-test'&&club.invoiceId!==id?'Renovación acreditada':'Pago aprobado',body:money(latest.priceCents/100)+' · '+latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
   if(['rejected','refunded','charged_back'].includes(status)&&pid&&!notifications[status])notifications[status]={kind:status,key:pid,title:({rejected:'Pago rechazado',refunded:'Pago devuelto',charged_back:'Contracargo'})[status],body:latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
   tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:true,notifications});
   const notice=paymentNotice({approved,counted:prior?.counted,paymentId:pid,amountCents:latest.priceCents,planName:latest.planName,memberName:String(m.name||'Socio').slice(0,100),at:Date.now()});
