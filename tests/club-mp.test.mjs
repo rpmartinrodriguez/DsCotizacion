@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {mpConfig,isTestSeller,invoiceIdsForSubscription,scanPage,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
+import {mpConfig,isTestSeller,invoiceIdsForSubscription,invoiceIdsForPayment,scanPage,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
 test('test mode accepts both credential formats but requires test seller for APP_USR',()=>{
  const c=mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'});assert.equal(c.ready,true);assert.equal(c.requiresTestSeller,true);
  assert.equal(isTestSeller({id:123,tags:['test_user']}),true);assert.equal(isTestSeller({id:123,tags:['normal']}),false);assert.equal(isTestSeller({id:123}),false);assert.equal(isTestSeller(null),false);
@@ -47,4 +47,13 @@ test('invoice search only returns unique IDs of the exact subscription',()=>{
  assert.equal(invoiceIdsForSubscription({results:[]},'sub1').length,0);
  assert.throws(()=>invoiceIdsForSubscription({},'sub1'));
  assert.throws(()=>invoiceIdsForSubscription({results:[{id:'bad',preapproval_id:'sub1'}]},'sub1'));
+});
+
+test('payment webhook only selects invoice tied to exact payment',()=>{
+ const rows=[{id:111,preapproval_id:'sub1',payment:{id:42}},{id:222,preapproval_id:'sub2',payment:{id:43}},{id:111,preapproval_id:'sub1',payment:{id:42}}];
+ assert.equal(JSON.stringify(invoiceIdsForPayment({results:rows},'42')),JSON.stringify(['111']));
+ assert.equal(invoiceIdsForPayment({results:rows},'99').length,0);
+ assert.throws(()=>invoiceIdsForPayment({results:[...rows,{id:333,preapproval_id:'sub3',payment:{id:42}}]},'42'));
+ assert.throws(()=>invoiceIdsForPayment({results:[{id:111,payment:{id:42}}]},'42'));
+ assert.throws(()=>invoiceIdsForPayment({},'42'));
 });
