@@ -1,5 +1,5 @@
 import {admin,authorize,hash,productionOrigin} from './lib/push-admin.mjs';
-import {mpConfig,mp,requireTestSeller,recoverSubscription,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
+import {mpConfig,mp,requireTestSeller,recoverSubscription,syncMemberPayments,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export default async function(request){
  try{
@@ -16,6 +16,12 @@ export default async function(request){
    await mp('/preapproval/search?limit=1');
    return json(200,{ok:true,connected:true,mode:'test',message:'Mercado Pago respondió correctamente.'});
   }
+  if(body.action==='admin-sync-member'){
+   const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
+   if(profile.rol!=='master'||typeof body.id!=='string'||!(/^[a-f0-9]{64}$/.test(body.id)))return json(403,{ok:false});
+   const ref=db.collection('dsLoyaltyMembersTest').doc(body.id);
+   return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
+  }
   if(typeof body.token!=='string'||!(/^[a-f0-9]{64}$/.test(body.token)))return json(403,{ok:false,message:'Tarjeta inválida.'});
   const ref=db.collection('dsLoyaltyMembersTest').doc(hash(body.token)),m=(await ref.get()).data();
   if(m?.origin!==origin||m.state!=='registered')return json(403,{ok:false,message:'Tarjeta inválida.'});
@@ -25,8 +31,8 @@ export default async function(request){
   }
   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body})});
   if(body.action==='sync'){
-   if(m.clubMp?.status==='creating'||m.clubMp?.id)await recoverSubscription({db,ref,origin});
-   return json(200,{ok:true,subscription:subscriptionView((await ref.get()).data())});
+   const result=await syncMemberPayments({db,ref,origin});
+   return json(200,{ok:true,...result,subscription:subscriptionView((await ref.get()).data())});
   }
   if(body.action==='recover'&&body.confirm===true){const result=await recoverSubscription({db,ref,origin,confirm:true});return json(200,{ok:true,...result,subscription:subscriptionView((await ref.get()).data())});}
   if(body.action==='cancel'&&body.confirm===true)return json(200,{ok:true,...await cancelSubscription({db,ref,origin})});
