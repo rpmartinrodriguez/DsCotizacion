@@ -28,10 +28,16 @@ export default async function(request){
    const result=await dispatchOnce(svc,origin,{id:'club-push-test-'+randomUUID(),path:'/fidelizacion.html',title:'Club Dulce Sall · Prueba de aviso',body:'Notificación de prueba. No se generó ningún pago ni membresía.'},{uid});
    return json(200,{ok:true,...result,message:result.delivered?'Aviso guardado en la campanita. FCM aceptó '+result.delivered+' envíos; falta confirmar la recepción.':'Aviso guardado en la campanita. No se encontró un dispositivo habilitado para este usuario en este entorno.'});
   }
-  if(body.action==='admin-sync-member'||body.action==='admin-sync-wallet'){
+  if(body.action==='admin-sync-member'||body.action==='admin-sync-wallet'||body.action==='admin-cancel-renewal'){
    const {profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
    if(profile.rol!=='master'||typeof body.id!=='string'||!(/^[a-f0-9]{64}$/.test(body.id)))return json(403,{ok:false});
    const ref=db.collection('dsLoyaltyMembersTest').doc(body.id);
+   if(body.action==='admin-cancel-renewal'){
+    if(body.confirm!==true)return json(400,{ok:false,message:'Confirmá la cancelación de futuros débitos.'});
+    const result=await cancelSubscription({db,ref,origin});
+    const m=(await ref.get()).data();
+    return json(200,{ok:true,status:result.status,subscription:subscriptionView(m),message:'Mercado Pago confirmó la cancelación de futuros débitos. Se conserva el período abonado y los ingresos registrados.'});
+   }
    if(body.action==='admin-sync-wallet'){const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')return json(404,{ok:false,message:'Cliente no encontrado.'});return json(200,{ok:true,...await tryClubWallet({db,ref,origin,force:true})});}
    return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
   }
