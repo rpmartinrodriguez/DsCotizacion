@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {mpConfig,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
-test('test mode rejects live keys and missing secrets',()=>{
- assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'}).ready,false);
+import {mpConfig,isTestSeller,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
+test('test mode accepts both credential formats but requires test seller for APP_USR',()=>{
+ const c=mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'});assert.equal(c.ready,true);assert.equal(c.requiresTestSeller,true);
+ assert.equal(isTestSeller({id:123,tags:['test_user']}),true);assert.equal(isTestSeller({id:123,tags:['normal']}),false);assert.equal(isTestSeller({id:123}),false);assert.equal(isTestSeller(null),false);
+ assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x'}).ready,false);
  assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'TEST-x'}).ready,false);
  assert.equal(mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'TEST-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'}).ready,true);
 });
