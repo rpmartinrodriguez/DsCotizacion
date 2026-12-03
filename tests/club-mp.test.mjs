@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {mpConfig,isTestSeller,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
+import {mpConfig,isTestSeller,scanPage,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
 test('test mode accepts both credential formats but requires test seller for APP_USR',()=>{
  const c=mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'});assert.equal(c.ready,true);assert.equal(c.requiresTestSeller,true);
  assert.equal(isTestSeller({id:123,tags:['test_user']}),true);assert.equal(isTestSeller({id:123,tags:['normal']}),false);assert.equal(isTestSeller({id:123}),false);assert.equal(isTestSeller(null),false);
@@ -29,4 +29,14 @@ test('only accredited matching ARS payment qualifies',()=>{
 test('public view does not expose checkout URLs or external references',()=>{
  const v=subscriptionView({clubMp:{planId:'plus',planName:'Plus',priceCents:2000000,status:'pending',checkoutUrl:'https://example.org',reference:'private'}});
  assert.equal(v.hasCheckout,true);assert.equal('checkoutUrl' in v,false);assert.equal('reference' in v,false);
+});
+
+test('recovery only matches exact reference and requires complete valid pagination',()=>{
+ const rows=[{id:'one',external_reference:'other'},{id:'two',external_reference:'wanted'}];
+ const r=scanPage({results:rows,paging:{total:3,offset:0}},'wanted',0,2);
+ assert.equal(r.match.id,'two');assert.equal(r.done,false);assert.equal(r.next,2);
+ assert.equal(scanPage({results:[],paging:{total:0,offset:0}},'wanted',0,50).done,true);
+ assert.throws(()=>scanPage({results:[],paging:{total:10,offset:0}},'wanted',0,50));
+ assert.throws(()=>scanPage({results:rows,paging:{total:3,offset:2}},'wanted',0,2));
+ assert.throws(()=>scanPage({results:[rows[1],rows[1]],paging:{total:2,offset:0}},'wanted',0,2));
 });
