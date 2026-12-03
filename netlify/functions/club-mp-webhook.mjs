@@ -18,5 +18,5 @@ export default async function(request){
   else if(body.type==='payment')await reconcilePaymentEvent({db,origin,id});
   console.info('club-mp webhook: evento procesado',{type:body.type});
   return new Response('OK',{status:200});
- }catch(e){console.warn('club-mp webhook: conciliación pendiente',{status:e.status||503,providerStatus:e.providerStatus||null});return new Response('Retry',{status:503});}
+ }catch(e){console.warn('club-mp webhook: conciliación pendiente',{status:e.status||503,providerStatus:e.providerStatus||null,stage:e.stage||'event-processing'});return new Response('Retry',{status:503});}
 }
