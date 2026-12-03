@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {mpConfig,isTestSeller,scanPage,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
+import {mpConfig,isTestSeller,invoiceIdsForSubscription,scanPage,verifySignature,checkoutBody,paidPeriod,validateInvoice,subscriptionView} from '../netlify/functions/lib/club-mp.mjs';
 test('test mode accepts both credential formats but requires test seller for APP_USR',()=>{
  const c=mpConfig({CLUB_MP_TEST_ACCESS_TOKEN:'APP_USR-x',CLUB_MP_TEST_WEBHOOK_SECRET:'s'});assert.equal(c.ready,true);assert.equal(c.requiresTestSeller,true);
  assert.equal(isTestSeller({id:123,tags:['test_user']}),true);assert.equal(isTestSeller({id:123,tags:['normal']}),false);assert.equal(isTestSeller({id:123}),false);assert.equal(isTestSeller(null),false);
@@ -39,4 +39,12 @@ test('recovery only matches exact reference and requires complete valid paginati
  assert.throws(()=>scanPage({results:[],paging:{total:10,offset:0}},'wanted',0,50));
  assert.throws(()=>scanPage({results:rows,paging:{total:3,offset:2}},'wanted',0,2));
  assert.throws(()=>scanPage({results:[rows[1],rows[1]],paging:{total:2,offset:0}},'wanted',0,2));
+});
+
+test('invoice search only returns unique IDs of the exact subscription',()=>{
+ const data={results:[{id:123,preapproval_id:'sub1'},{id:456,preapproval_id:'sub2'},{id:123,preapproval_id:'sub1'}]};
+ assert.equal(JSON.stringify(invoiceIdsForSubscription(data,'sub1')),JSON.stringify(['123']));
+ assert.equal(invoiceIdsForSubscription({results:[]},'sub1').length,0);
+ assert.throws(()=>invoiceIdsForSubscription({},'sub1'));
+ assert.throws(()=>invoiceIdsForSubscription({results:[{id:'bad',preapproval_id:'sub1'}]},'sub1'));
 });
