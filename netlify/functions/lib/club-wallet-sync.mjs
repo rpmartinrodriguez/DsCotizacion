@@ -14,7 +14,7 @@ export function clubWalletStatus(m,at=Date.now()){
  return {status:s.status,at:s.at||null};
 }
 export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p)=>{const w=await googleWallet(origin===productionOrigin);await w.update(m,p);}}){
- if(origin===productionOrigin?process.env.CONTEXT!=='production':origin!==clubWalletOrigin||process.env.CONTEXT==='production')return {status:'disabled'};
+ if(origin===productionOrigin?process.env.CLUB_MP_LIVE_CONTEXT!=='production':origin!==clubWalletOrigin||process.env.CLUB_MP_LIVE_CONTEXT==='production'||process.env.CONTEXT==='production')return {status:'disabled'};
  const now=Date.now(),lease=randomUUID();
  const claim=await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data();
