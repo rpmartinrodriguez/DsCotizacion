@@ -127,7 +127,7 @@ export function setupClub(api,root){
  $('wallet-sync').onclick=()=>run($('wallet-sync'),async()=>{
   if(!mpTest||!selected)return;const id=selected.id;
   $('wallet-state').textContent='Actualizando tarjeta existente…';
-  try{const d=await mpAdmin('admin-sync-wallet',{id});await load();const m=rows.find(x=>x.id===id)||requests.find(x=>x.id===id);if(selected?.id===id){if(m)selectMember(m);$('wallet-state').textContent=({'updated':'Google confirmó la actualización de la tarjeta.','pending':'Actualización pendiente. Podés reintentar.','not-issued':'El cliente todavía no tiene una tarjeta emitida.'}[d.status]||d.status);}}
+  try{const d=await mpAdmin('admin-sync-wallet',{id});await load();const m=rows.find(x=>x.id===id)||requests.find(x=>x.id===id);if(selected?.id===id){if(m)selectMember(m);$('wallet-state').textContent=({'updated':d.titleConfirmed?'Google confirmó el título '+d.programName+' y la actualización del pase.':'Google confirmó la actualización de la tarjeta.','pending':'Actualización pendiente. Podés reintentar.','not-issued':'El cliente todavía no tiene una tarjeta emitida.'}[d.status]||d.status);}}
   catch(e){$('wallet-state').textContent=e.message;}
  });
  $('mp-cancel-renewal').onclick=()=>run($('mp-cancel-renewal'),async()=>{
