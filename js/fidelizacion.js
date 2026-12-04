@@ -277,8 +277,8 @@ async function loadBulkWallet(snapshot){
  retry.hidden=!sync.canRetry;retry.disabled=walletBulkStarting;start.textContent=sync.needsSync?'Actualizar todas las tarjetas':'Forzar actualización general';
  if(!job){out.textContent='Sin procesos registrados.';counts.hidden=true;err.hidden=true;resume.hidden=true;start.disabled=walletBulkStarting;return;}
  const active=['queued','running','paused'].includes(job.state),canResume=active&&(!job.leaseUntil||job.leaseUntil<=Date.now());
- start.disabled=walletBulkStarting||(active&&!(sync.changedDuringRun&&canResume));resume.hidden=!canResume||sync.changedDuringRun||walletBulkStarting;counts.hidden=false;counts.replaceChildren();
- const labels={queued:'En cola',running:'Procesando',paused:'Pausada',completed:'Finalizada',superseded:'Configuración modificada'};
+ start.disabled=walletBulkStarting||(active&&!canResume);if(active&&canResume&&!sync.changedDuringRun)start.textContent='Continuar actualización de tarjetas';resume.hidden=true;counts.hidden=false;counts.replaceChildren();
+ const labels={queued:'En cola',running:'Procesando',paused:'Pendiente de continuar',completed:'Finalizada',superseded:'Configuración modificada'};
  out.textContent=(walletBulkStarting&&active?'Actualizando':labels[job.state]||job.state)+' · '+job.processed+' clientes revisados'+(job.workerError?' · '+job.workerError:'')+(job.state==='completed'&&job.pending?' · Revisá los errores y repetí después de resolverlos.':'')+(walletBulkUiError?' · '+walletBulkUiError:'');
  for(const [label,value] of [['Clientes revisados',job.processed],['Google actualizado',job.googleUpdated],['Apple aceptado',job.appleUpdated],['Sin pase emitido',job.skipped],['Con pendientes',job.pending]]){const box=node('div','');box.append(node('strong',String(value||0)),node('span',label));counts.append(box);}
  err.hidden=!job.errors?.length;$('wallet-bulk-error-list').replaceChildren();for(const e of job.errors||[]){$('wallet-bulk-error-list').append(node('p',e.name+' · '+e.detail));}
