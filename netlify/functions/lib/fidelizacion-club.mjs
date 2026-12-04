@@ -32,11 +32,11 @@ export function checkedPlan(p){
 export async function clubAction({db,origin,prod,uid,profile,members,body}){
  const a=body.action,cfg=refSettings(db,origin,prod),month=clubDate().slice(0,7),metric=metrics(db,origin,prod,month);
  if(a==='club-list'){
-  const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{},mpActivity=prod?null:((await mpActivityRef(db,origin).get()).data()||null);
+  const settings=(await cfg.get()).data(),stats=(await metric.get()).data()||{},mpActivity=(await mpActivityRef(db,origin).get()).data()||null;
   const q=members.orderBy('__name__').limit(101),page=await (memberId(body.after)?q.startAfter(body.after):q).get();
   const pending=await members.where('clubRequest.status','==','pending').limit(101).get();
-  const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubPlanId:d.data().club?.planId||null,clubWallet:prod?null:clubWalletStatus(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data(),{admin:true})}));
-  return {plans:plansOf(settings),mpActivity,requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubPlanId:d.data().club?.planId||null,clubWallet:prod?null:clubWalletStatus(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data(),{admin:true})})),next:page.size>100?page.docs[99].id:null};
+  const requests=pending.docs.filter(d=>d.data().origin===origin&&d.data().state==='registered').slice(0,100).map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,phone:d.data().phone||'',club:clubView(d.data()),clubPlanId:d.data().club?.planId||null,clubWallet:clubWalletStatus(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data(),{admin:true})}));
+  return {plans:plansOf(settings),mpActivity,requests,requestsLimited:pending.size>100,month,stats:{incomeCents:stats.incomeCents||0,costCents:stats.costCents||0,uses:stats.uses||0,payments:stats.payments||0},rows:page.docs.slice(0,100).filter(d=>d.data().origin===origin&&d.data().state==='registered').map(d=>({id:d.id,name:d.data().name,dni:d.data().dni,club:clubView(d.data()),clubPlanId:d.data().club?.planId||null,clubWallet:clubWalletStatus(d.data()),clubRequest:requestView(d.data()),subscription:subscriptionView(d.data(),{admin:true})})),next:page.size>100?page.docs[99].id:null};
  }
  if(a==='club-products'){
   const q=db.collection('recetas').orderBy('__name__').limit(101),page=await (key(body.after)?q.startAfter(body.after):q).get();
@@ -57,7 +57,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
   const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
   const s=await ledger(db,prod).where('memberId','==',body.id).limit(101).get();
   const items=s.docs.slice(0,100).map(d=>d.data()).filter(x=>x.origin===origin);let limited=s.size>100;
-  if(!prod){const invoices=await db.collection('dsClubMpInvoicesTest').where('memberId','==',body.id).limit(101).get();limited=limited||invoices.size>100;for(const d of invoices.docs.slice(0,100)){const v=d.data();if(v.origin===origin&&v.simulated===true)items.push({type:'mp-payment',at:v.paidAt,amountCents:v.amountCents,status:v.status,paymentId:v.paymentId,simulated:true});}}
+  {const invoices=await db.collection('dsClubMpInvoices'+(prod?'Live':'Test')).where('memberId','==',body.id).limit(101).get();limited=limited||invoices.size>100;for(const d of invoices.docs.slice(0,100)){const v=d.data();if(v.origin===origin&&v.simulated===!prod)items.push({type:'mp-payment',at:v.paidAt,amountCents:v.amountCents,status:v.status,paymentId:v.paymentId,simulated:!prod,refundedCents:v.refundedCents||0});}}
   return {items:items.sort((a,b)=>b.at-a.at),limited};
  }
  if(a==='club-activate'){
@@ -66,7 +66,8 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
   return db.runTransaction(async tx=>{
    const m=(await tx.get(ref)).data(),settings=(await tx.get(cfg)).data(),old=(await tx.get(log)).data(),stats=(await tx.get(metric)).data()||{};
    if(!m||m.origin!==origin||m.state!=='registered')fail(404,'Cliente no encontrado.');
-   if(!prod&&m.clubMp&&m.clubMp.status!=='cancelled')fail(409,'Gestioná esta suscripción desde Mercado Pago, no registres un cobro manual duplicado.');
+   if(m.clubMp&&!['cancelled','failed'].includes(m.clubMp.status))fail(409,'Gestioná esta suscripción desde Mercado Pago, no registres un cobro manual duplicado.');
+   if(prod&&m.club?.source==='mp-live'&&clubView(m,now)?.status==='active')fail(409,'La membresía abonada por Mercado Pago todavía está vigente.');
    if(old){if(old.memberId!==body.id||old.planId!==body.planId||old.amountCents!==body.expectedCents||old.method!==body.method)fail(409,'La operación corresponde a otro cobro.');return {club:clubView(m),alreadyRegistered:true};}
    const p=plansOf(settings).find(p=>p.id===body.planId&&p.active);
    if(!p||p.priceCents!==body.expectedCents)fail(409,'El plan o el precio cambió. Actualizá la pantalla.');
@@ -82,7 +83,7 @@ export async function clubAction({db,origin,prod,uid,profile,members,body}){
  }
  if(a==='club-cancel'){
   if(body.confirm!==true)fail(400,'Confirmá la cancelación.');
-  return db.runTransaction(async tx=>{const m=(await tx.get(ref)).data();if(m?.origin!==origin||m.state!=='registered'||!m.club)fail(404,'Membresía no encontrada.');const club={...m.club,status:'cancelled',cancelledAt:now,cancelledBy:uid};tx.set(ref,{club},{merge:true});return {club:clubView({...m,club},now)};});
+  return db.runTransaction(async tx=>{const m=(await tx.get(ref)).data();if(m?.origin!==origin||m.state!=='registered'||!m.club)fail(404,'Membresía no encontrada.');if(prod&&m.club.source==='mp-live')fail(409,'Gestioná la renovación desde Mercado Pago; se conserva el período abonado.');const club={...m.club,status:'cancelled',cancelledAt:now,cancelledBy:uid};tx.set(ref,{club},{merge:true});return {club:clubView({...m,club},now)};});
  }
  if(a==='pos-club-use'){
   if(!key(body.benefitId)||!key(body.cajaId)||!key(body.requestId)||body.confirm!==true)fail(400,'Confirmá el consumo con una caja abierta.');
