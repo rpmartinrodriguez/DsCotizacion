@@ -269,7 +269,7 @@ export default async function(request,context){
    await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid},{merge:true});
    return json(200,{ok:true,program:config});
   }
-  if(['wallet-bulk-start','wallet-bulk-status'].includes(action))return json(200,{ok:true,...await walletSyncAction({db,origin,prod,uid,body})});
+  if(['wallet-bulk-start','wallet-bulk-status','wallet-bulk-step'].includes(action))return json(200,{ok:true,...await walletSyncAction({db,origin,prod,uid,body})});
   if(action==='locations-get'||action==='locations-save'){
    const wallet=await googleWallet(prod);
    if(action==='locations-get')return json(200,{ok:true,...await wallet.getLocations()});
