@@ -9,7 +9,7 @@ const refFor=(db,origin,prod)=>db.collection('dsLoyaltyWalletSync'+(prod?'Live':
 export function walletProgramSignature(raw){return hash(JSON.stringify({version:3,program:programSettings(raw),appleLocations:raw?.appleLocations||[],designRevision:raw?.walletDesignRevision||0}));}
 export function walletSyncState(raw,job){
  const signature=walletProgramSignature(raw),active=['queued','running','paused'].includes(job?.state);
- const synced=job?.lastSuccessSignature===signature&&!(job.signature===signature&&(active||job.pending>0));
+ const synced=job?.state==='completed'&&job.signature===signature&&job.lastSuccessSignature===signature&&job.pending===0;
  return {signature,needsSync:!synced,active,changedDuringRun:active&&job.signature!==signature,lastSuccessAt:job?.lastSuccessAt||null,lastSuccessGoal:job?.lastSuccessGoal??null,goal:programSettings(raw).goal,canRetry:job?.state==='completed'&&job.signature===signature&&job.pending>0&&Array.isArray(job.failedIds)&&job.failedIds.length===job.pending};
 }
 export function googleSyncError(e){
