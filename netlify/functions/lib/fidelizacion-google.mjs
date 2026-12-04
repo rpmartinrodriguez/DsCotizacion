@@ -62,7 +62,7 @@ export async function googleWallet(production){
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
  const values=(member,p=defaults)=>{
   const n=Number.isSafeInteger(member.stamps)?member.stamps:0,latest=member.latestWalletNotice;
-  const club=clubWalletInfo(member),portal=!production?walletClubLink(member,account.privateKey,Boolean(club)):null;
+  const club=clubWalletInfo(member),portal=walletClubLink(member,account.privateKey,Boolean(club));
   const modules=[{id:'ds_progress',header:club?'CLUB DULCE SALL · Tu progreso':'Tu progreso',body:(club?club.summary+'\n':'')+progress(n,p)}];
   if(latest?.title&&latest?.message&&Number.isFinite(latest.at)&&member.consent===true){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(latest.at));
@@ -74,7 +74,7 @@ export async function googleWallet(production){
   const origin=member.origin;
   const imageOrigin=production?'https://dulce-app.netlify.app':typeof origin==='string'&&/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin)?origin:null;
   const filled=Math.max(0,Math.min(n,p.goal));
-  const heroImage=imageOrigin?{sourceUri:{uri:imageOrigin+'/.netlify/functions/loyalty-stamps-image?goal='+p.goal+'&filled='+filled+'&v='+(!production&&imageOrigin==='https://deploy-preview-35--dulce-app.netlify.app'?'3':'2')},contentDescription:{defaultValue:{language:'es-AR',value:filled+' de '+p.goal+' sellos completados'}}}:null;
+  const heroImage=imageOrigin?{sourceUri:{uri:imageOrigin+'/.netlify/functions/loyalty-stamps-image?goal='+p.goal+'&filled='+filled+'&v='+((production||imageOrigin==='https://deploy-preview-35--dulce-app.netlify.app')?'3':'2')},contentDescription:{defaultValue:{language:'es-AR',value:filled+' de '+p.goal+' sellos completados'}}}:null;
   return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules,...(portal?{appLinkData:portal.appLinkData}:{}),...(heroImage?{heroImage}:{})};
  };
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
