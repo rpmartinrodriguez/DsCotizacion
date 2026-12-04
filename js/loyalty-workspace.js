@@ -59,7 +59,7 @@ export function setupLoyaltyWorkspace(root,panes,onNavigate){
  const history=push.querySelector('#loyal-push-history')?.closest('.loyal-subsection');
  fold(campaigns,'Campañas y cupones','Consultá fechas, destinatarios y resultados.');
  fold(history,'Historial de envíos','Revisá los últimos intentos de notificación.');
- fold(settings.querySelector('.loyal-preview-section'),'Vista previa de tarjeta','Comprobá el diseño y las reglas de sellos.');
+ fold(wallet.querySelector('.loyal-preview-section'),'Vista previa de tarjeta','Comprobá el diseño y las reglas de sellos.');
  const buttonIcons={'loyal-download':'download','loyal-print':'print','loyal-copy':'copy','loyal-invite':'refresh','loyal-wallet-bulk-start':'refresh','loyal-wallet-check':'check','loyal-campaign-submit':'send','loyal-marketing-create':'clock','loyal-push-select':'check','loyal-reload':'refresh'};
  for(const [id,name] of Object.entries(buttonIcons)){const b=document.getElementById(id);if(b)b.prepend(icon(name));}
  for(const [parent,keys] of [['clients',['clients','purchases','qr']],['wallet',['wallet','settings']]]){
