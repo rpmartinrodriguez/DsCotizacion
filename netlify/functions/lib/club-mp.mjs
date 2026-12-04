@@ -46,13 +46,13 @@ export async function requireTestSeller(config=mpConfig()){
  if(!config.ready)fail(503,'Configurá las credenciales de prueba y la clave Webhook.');
  if(!config.requiresTestSeller)return;
  // APP_USR is shared by real and test credentials. Fail closed if the provider cannot establish a test identity.
- const account=await mpFor(origin,'/users/me',{config});
+ const account=await mp('/users/me',{config});
  if(!isTestSeller(account))fail(409,'Credencial reconocida, pero Mercado Pago no confirmó una cuenta de vendedor de prueba. Contrataciones bloqueadas.');
 }
 export async function requireSellerConfig(config){
  if(!config.live)return requireTestSeller(config);
  if(!config.ready)fail(503,'Faltan credenciales productivas, firma Webhook o ID del vendedor.');
- const account=await mpFor(origin,'/users/me',{config});
+ const account=await mp('/users/me',{config});
  if(String(account?.id)!==config.sellerId||isTestSeller(account)||account.site_id!=='MLA')fail(409,'La cuenta real de Mercado Pago no coincide con el vendedor argentino configurado.');
 }
 export async function requireSeller(origin){if(!mpOriginAllowed(origin))fail(403,'Entorno de pagos no autorizado.');await requireSellerConfig(mpConfigFor(origin));}
