@@ -1,13 +1,13 @@
 // Presentation only. Existing forms, handlers and IDs remain mounted.
 const sections={
- summary:{name:'Resumen',description:'Una mirada rápida al programa y a las tareas del día.',icon:'dashboard',group:'Gestión diaria'},
- clients:{name:'Clientes',description:'Buscá un cliente, revisá sus datos y gestioná su tarjeta.',icon:'users',group:'Gestión diaria'},
- purchases:{name:'Compras y sellos',description:'Identificá al cliente por DNI para registrar una compra.',icon:'stamp',group:'Gestión diaria'},
- club:{name:'Club Dulce Sall',description:'Administrá los planes, socios y renovaciones.',icon:'crown',group:'Gestión diaria'},
- push:{name:'Marketing',description:'Prepará promociones, cupones y avisos para tus clientes.',icon:'bell',group:'Comunicación'},
- qr:{name:'QR de registro',description:'Descargá el cartel permanente para invitar a nuevos clientes.',icon:'qr',group:'Comunicación'},
- wallet:{name:'Wallet y cercanía',description:'Actualizá tarjetas y configurá los servicios digitales.',icon:'wallet',group:'Configuración'},
- settings:{name:'Ajustes',description:'Definí cómo se acumulan los sellos y se canjean los premios.',icon:'settings',group:'Configuración'}
+ summary:{name:'Resumen',description:'Indicadores y tareas pendientes del programa.',icon:'dashboard',group:'Gestión'},
+ clients:{name:'Clientes',description:'Buscá clientes y gestioná sus tarjetas e historial.',icon:'users',group:'Gestión'},
+ purchases:{name:'Compras y sellos',description:'Registrá compras y consultá los movimientos por DNI.',icon:'stamp',group:'Gestión',child:true},
+ qr:{name:'QR de registro',description:'Cartel permanente para registrar clientes nuevos.',icon:'qr',group:'Gestión',child:true},
+ settings:{name:'Programa de fidelización',description:'Configurá sellos, premios, diseño y actualización general de tarjetas.',icon:'stamp',group:'Programa comercial'},
+ club:{name:'Club Dulce Sall',description:'Administrá los planes, socios y renovaciones.',icon:'crown',group:'Programa comercial'},
+ push:{name:'Marketing',description:'Promociones, cupones, cumpleaños y avisos por cercanía.',icon:'bell',group:'Programa comercial'},
+ wallet:{name:'Integraciones',description:'Conexiones técnicas de Google Wallet, Apple Wallet y Mercado Pago.',icon:'settings',group:'Configuración técnica'}
 };
 const paths={
  dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -34,7 +34,7 @@ export function setupLoyaltyWorkspace(root,panes,onNavigate){
  const side=el('aside','lw-sidebar');nav.before(side);side.append(nav);nav.replaceChildren();nav.append(el('div','lw-nav-caption','FIDELIZACIÓN'));
  for(const group of [...new Set(Object.values(sections).map(s=>s.group))]){
   const g=el('div','lw-nav-group');g.append(el('div','lw-nav-label',group));
-  for(const [key,s] of Object.entries(sections)){if(s.group!==group)continue;const b=buttons.get(key);if(!b)continue;b.replaceChildren(icon(s.icon),el('span','',s.name),icon('arrow'));b.onclick=()=>onNavigate(key);g.append(b);}nav.append(g);
+  for(const [key,s] of Object.entries(sections)){if(s.group!==group)continue;const b=buttons.get(key);if(!b)continue;b.replaceChildren(icon(s.icon),el('span','',s.name),icon('arrow'));b.onclick=()=>onNavigate(key);if(s.child)b.classList.add('lw-nav-child');g.append(b);}nav.append(g);
  }
  const mobile=el('div','lw-mobile-nav'),label=el('label','','Sección'),select=el('select','');select.id='loyal-workspace-section';label.htmlFor=select.id;for(const [key,s] of Object.entries(sections)){const option=el('option','',s.name);option.value=key;select.append(option);}select.onchange=()=>onNavigate(select.value);mobile.append(label,select);side.append(mobile);
  for(const [key,s] of Object.entries(sections)){const p=root.querySelector('[data-loyal-pane="'+key+'"]');if(!p)continue;const head=el('header','lw-pane-head'),mark=el('span','lw-pane-icon');mark.append(icon(s.icon));const text=el('div','');text.append(el('p','lw-breadcrumb',s.group),el('h2','',s.name),el('p','lw-pane-description',s.description));head.append(mark,text);p.prepend(head);}
@@ -45,11 +45,11 @@ export function setupLoyaltyWorkspace(root,panes,onNavigate){
   const b=key==='qr'&&shortcut?shortcut:el('button','');b.type='button';b.className='lw-quick-action';const text=el('span','lw-quick-text');text.append(el('strong','',title),el('small','',description));b.replaceChildren(icon(sections[key].icon),text,icon('arrow'));b.onclick=()=>onNavigate(key);grid.append(b);
  }
  actions.append(grid);overview?.after(actions);
- const wallet=panes.wallet[0],bulk=wallet.querySelector('.loyal-bulk-sync'),config=wallet.querySelector('#loyal-config');
- config?.after(bulk);
+ const wallet=panes.wallet[0],bulk=wallet.querySelector('.loyal-bulk-sync');
+ const settings=panes.settings[0];settings.querySelector('#loyal-design-action').after(bulk);
  fold(wallet.querySelector('.loyal-google-panel'),'Google Wallet','Conexión, plantilla y diseño de las tarjetas Android.');
  fold(wallet.querySelector('.loyal-apple-panel'),'Apple Wallet','Certificados y configuración de tarjetas iPhone.');
- const location=panes.wallet[1];fold(location,'Avisos por cercanía','Ubicación del comercio y comprobación de avisos.');
+ const location=panes.push.find(p=>p.id==='loyal-location');fold(location,'Avisos por cercanía','Ubicación del comercio y comprobación de avisos.');
  const push=panes.push[0],campaign=push.querySelector('#loyal-campaign-form');
  const steps=[...campaign.querySelectorAll(':scope > .loyal-subsection')];steps.forEach((step,i)=>{step.classList.add('lw-campaign-step');const h=step.querySelector('h3');if(h){h.textContent=h.textContent.replace(/^\d+\.\s*/,'');const n=el('span','lw-step-number',String(i+1));h.prepend(n);}});
  const marketing=push.querySelector('#loyal-marketing-kind')?.closest('.loyal-subsection');
@@ -58,7 +58,7 @@ export function setupLoyaltyWorkspace(root,panes,onNavigate){
  const history=push.querySelector('#loyal-push-history')?.closest('.loyal-subsection');
  fold(campaigns,'Campañas y cupones','Consultá fechas, destinatarios y resultados.');
  fold(history,'Historial de envíos','Revisá los últimos intentos de notificación.');
- const settings=panes.settings[0];fold(settings.querySelector('.loyal-preview-section'),'Vista previa de tarjeta','Comprobá el diseño y las reglas de sellos.');
+ fold(settings.querySelector('.loyal-preview-section'),'Vista previa de tarjeta','Comprobá el diseño y las reglas de sellos.');
  const buttonIcons={'loyal-download':'download','loyal-print':'print','loyal-copy':'copy','loyal-invite':'refresh','loyal-wallet-bulk-start':'refresh','loyal-wallet-check':'check','loyal-campaign-submit':'send','loyal-marketing-create':'clock','loyal-push-select':'check','loyal-reload':'refresh'};
  for(const [id,name] of Object.entries(buttonIcons)){const b=document.getElementById(id);if(b)b.prepend(icon(name));}
  return {select(key){select.value=key;}};
