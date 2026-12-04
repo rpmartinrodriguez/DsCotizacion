@@ -196,6 +196,8 @@ export default async function(request,context){
     if(!m||m.origin!==origin)fail(404,'Cliente no encontrado.');
     if(retired(m)){if(action!=='retry-revocation')fail(409,'El registro ya fue dado de baja.');return m;}
     if(action!=='retire-member'||m.state!=='registered')fail(409,'Registro no activo.');
+    if(prod&&m.clubMp&&!['cancelled','failed'].includes(m.clubMp.status))fail(409,'Cancelá y verificá primero la renovación de Mercado Pago antes de dar de baja este cliente.');
+    if(prod&&m.club?.source==='mp-live'&&clubView(m)?.status==='active')fail(409,'El cliente todavía tiene un período abonado vigente. No se puede eliminar su registro.');
     await claimDni(tx,index,origin,'',body.id,m.dni||'');
     const tombstone={origin,card:m.card,state:'retired',mode,retiredAt:Date.now(),retiredBy:uid,revocation:'pending',consent:false,birthdayReminder:false,...(mode==='reset'?{previousStamps:stamps(m),previousPurchases:count(m)}:{})};
     tx.set(ref,tombstone);return tombstone;
