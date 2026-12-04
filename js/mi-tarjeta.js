@@ -1,19 +1,20 @@
 const $=id=>document.getElementById('p-'+id);
-let token=location.hash.slice(1);const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);if(mpTest&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(/^[a-f0-9]{64}$/.test(saved||'')){token=saved;history.replaceState(null,'',location.pathname+'#'+token);}}catch{}}const publicEntry=!token;
+const validPortalToken=t=>/^[a-f0-9]{64}$/.test(t||'')||/^w\.DS-[A-F0-9]{24}\.[a-f0-9]{64}$/.test(t||'');
+let token=location.hash.slice(1);const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);if(mpTest&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(validPortalToken(saved)){token=saved;history.replaceState(null,'',location.pathname+(token.startsWith('w.')?'?club=1':'')+'#'+token);}}catch{}}const publicEntry=!token,walletEntry=token.startsWith('w.');
 const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='',mpSubmitting=false;
 if(mpTest){$('test-banner').hidden=false;$('back-web').hidden=true;if(selectedPlan)$('register-submit').textContent='Continuar a la contratación';}
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
 const dateParts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
 $('birthdate').max=dateParts.year+'-'+dateParts.month+'-'+dateParts.day;
-let walletUrl='',walletReady=false,preparing=false;
+let walletUrl='',walletReady=false,preparing=false,catalog=null,catalogBusy=false,activeClub=false;
 async function api(action,data={}){
  const r=await fetch('/.netlify/functions/fidelizacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...data})});
  const j=await r.json();if(!r.ok||!j.ok)throw Object.assign(Error(j.message||'No se pudo completar.'),{status:r.status});return j;
 }
 function error(e){status(e.message);if(e.status===410){$('card').hidden=true;$('register').hidden=true;$('new').hidden=false;walletUrl='';walletReady=false;}}
 function show(d){
- registeredCard=d.state==='registered';currentRequest=d.clubRequest||null;renderOffer();if(mpTest&&registeredCard)loadMp().catch(()=>{});
+ registeredCard=d.state==='registered';activeClub=d.club?.status==='active';currentRequest=d.clubRequest||null;renderOffer();if(mpTest&&registeredCard)loadMp().catch(()=>{});
  const club=$('club');club.replaceChildren();club.hidden=!d.club;if(d.club){const add=(tag,t)=>{const n=document.createElement(tag);n.textContent=t;club.append(n);};add('small','CLUB DULCE SALL');add('strong',d.club.name);add('p',d.club.status==='active'?'Membresía vigente hasta '+new Date(d.club.endAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Membresía no vigente');for(const b of d.club.benefits||[])add('p',b.type&&b.type!=='product'?b.label+(b.conditions?' · '+b.conditions:''):b.label+' · '+b.remaining+'/'+b.limit+' disponibles');}
  const p=d.program||{goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000},n=d.stamps||0;
  $('client').textContent=d.name||'';$('stamps').textContent=n+' / '+p.goal+' sellos';$('purchases').textContent=(d.purchaseCount||0)+' compras';
@@ -22,10 +23,10 @@ function show(d){
  $('rule').textContent=(p.mode==='amount'?'Un sello cada $'+p.perAmount.toLocaleString('es-AR'):'Un sello por compra')+(p.minimum?' · mínimo $'+p.minimum.toLocaleString('es-AR'):'');
  const latest=d.latestNotice;$('latest').hidden=!latest;if(latest){$('latest-title').textContent=latest.title;$('latest-message').textContent=latest.message;$('latest-date').textContent=new Date(latest.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});}
  const coupons=$('coupons');coupons.replaceChildren();coupons.hidden=!(d.coupons||[]).length;for(const c of d.coupons||[]){const a=document.createElement('article');a.className='loyal-coupon';for(const [tag,value] of [['small','CUPÓN PERSONAL · UN CANJE'],['strong',c.title],['p',c.message],['small','Válido hasta '+new Date(c.expiresAt).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})]]){const el=document.createElement(tag);el.textContent=value;a.append(el);}coupons.append(a);}
- const registered=d.state==='registered';document.body.classList.toggle('loyal-registered',registered);$('register').hidden=registered;$('card').hidden=!registered;walletReady=d.googleReady===true;$('apple').hidden=d.appleReady!==true;$('apple-status').textContent=d.appleReady?'Apple Wallet disponible para iPhone.':'Apple Wallet: pendiente de habilitación.';$('google').hidden=!walletReady;$('optout').hidden=!d.consent;status(registered?(mpTest&&selectedPlan&&d.club?.status!=='active'?'Datos registrados. Falta autorizar tu suscripción.':'¡Tu tarjeta está lista!'):'Completá tus datos para obtener tu tarjeta.');if(registered&&!walletReady)$('wallet-status').textContent='Tu tarjeta digital ya está generada. Google Wallet todavía no está habilitada.';
+ const registered=d.state==='registered';document.body.classList.toggle('loyal-registered',registered);$('register').hidden=registered;$('card').hidden=!registered;walletReady=d.googleReady===true;$('apple').hidden=d.appleReady!==true;$('apple-status').textContent=d.appleReady?'Apple Wallet disponible para iPhone.':'Apple Wallet: pendiente de habilitación.';$('google').hidden=walletEntry||!walletReady;$('optout').hidden=walletEntry||!d.consent;if(walletEntry){$('apple').hidden=true;$('apple-status').hidden=true;$('wallet-status').hidden=true;$('private-note').textContent='Accediste desde tu tarjeta de Google Wallet. Este enlace es personal: no lo compartas.';}renderCatalog();status(registered?(mpTest&&selectedPlan&&d.club?.status!=='active'?'Datos registrados. Falta autorizar tu suscripción.':'¡Tu tarjeta está lista!'):'Completá tus datos para obtener tu tarjeta.');if(registered&&!walletReady)$('wallet-status').textContent='Tu tarjeta digital ya está generada. Google Wallet todavía no está habilitada.';
 }
 async function prepareWallet(){
- if(!walletReady||walletUrl||preparing)return;
+ if(walletEntry||!walletReady||walletUrl||preparing)return;
  preparing=true;$('google').disabled=true;$('wallet-status').textContent='Preparando tu tarjeta para Google Wallet…';
  try{const d=await api('google-link'),u=new URL(d.url);if(u.origin!=='https://pay.google.com'||!u.pathname.startsWith('/gp/v/save/'))throw Error('Enlace inválido.');walletUrl=u.href;$('wallet-status').textContent='Ya podés guardar tu tarjeta en Google Wallet.';}
  catch(e){if(e.status===410){error(e);return;}$('wallet-status').textContent='Tu registro está guardado. '+e.message+' Podés reintentar con el botón.';}
@@ -39,8 +40,33 @@ $('optout').onclick=()=>run($('optout'),async()=>{await api('opt-out');await loa
 $('apple').onclick=()=>{if($('apple').hidden||!token)return;const form=document.createElement('form');form.method='POST';form.action='/.netlify/functions/apple-wallet-issue';const field=document.createElement('input');field.type='hidden';field.name='token';field.value=token;form.append(field);document.body.append(form);form.submit();};
 $('refresh').onclick=()=>run($('refresh'),load);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('card').hidden)load().catch(error);});
-if(publicEntry){$('register').hidden=false;status(selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(/^[a-f0-9]{64}$/.test(token))load().catch(error);else status('Enlace privado inválido.');
+if(publicEntry){$('register').hidden=false;status(selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(validPortalToken(token))load().catch(error);else status('Enlace privado inválido.');
 
+function renderCatalog(){
+ const panel=$('club-catalog');panel.hidden=!mpTest||!registeredCard;if(panel.hidden)return;
+ $('catalog-title').textContent=activeClub?'Tu membresía Club Dulce Sall':'Descubrí el Club Dulce Sall';
+ $('catalog-intro').textContent=activeClub?'Consultá tu vigencia y gestioná la renovación desde esta misma página.':'Elegí un plan y conservá tu tarjeta y todos tus sellos.';
+ $('catalog-back').hidden=!selectedPlan;$('catalog-back').href=location.pathname+'?club=1#'+token;
+ const list=$('catalog-list');list.replaceChildren();$('catalog-retry').hidden=true;
+ if(activeClub){$('catalog-status').textContent='Los beneficios y el estado de tu suscripción se muestran en esta página.';return;}
+ if(!catalog){if(!catalogBusy)void loadCatalog();return;}
+ $('catalog-status').textContent=catalog.length?'':'No hay planes disponibles por el momento.';
+ for(const p of catalog){
+  const card=document.createElement('article');card.className='club-plan';
+  const title=document.createElement('h3');title.textContent=p.name;
+  const price=document.createElement('strong');price.className='club-price';price.textContent=(p.priceCents/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'})+' / mes';
+  const benefits=document.createElement('ul');for(const b of p.benefits||[]){const li=document.createElement('li');li.textContent=b;benefits.append(li);}
+  const link=document.createElement('a');link.className='action';link.textContent='Elegir '+p.name;link.href=location.pathname+'?club=1&plan='+encodeURIComponent(p.id)+'#'+token;
+  card.append(title,price,benefits,link);list.append(card);
+ }
+}
+async function loadCatalog(){
+ if(catalogBusy)return;catalogBusy=true;$('catalog-status').textContent='Consultando planes…';
+ try{const r=await fetch('/.netlify/functions/club-plans',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok||!Array.isArray(d.plans))throw Error('No se pudieron consultar los planes.');catalog=d.plans;renderCatalog();}
+ catch(e){$('catalog-status').textContent=e.message;$('catalog-retry').hidden=false;}
+ finally{catalogBusy=false;}
+}
+$('catalog-retry').onclick=()=>loadCatalog();
 function renderOffer(){
  if(!selectedPlan)return;
  $('offer').hidden=false;
