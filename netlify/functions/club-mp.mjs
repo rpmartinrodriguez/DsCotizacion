@@ -1,3 +1,4 @@
+import {googleWallet} from './lib/fidelizacion-google.mjs';
 import {isWalletPortalToken,resolveWalletPortalRef} from './lib/club-wallet-portal.mjs';
 import {tryClubWallet} from './lib/club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
@@ -39,7 +40,17 @@ export default async function(request){
     const m=(await ref.get()).data();
     return json(200,{ok:true,status:result.status,subscription:subscriptionView(m),message:'Mercado Pago confirmó la cancelación de futuros débitos. Se conserva el período abonado y los ingresos registrados.'});
    }
-   if(body.action==='admin-sync-wallet'){const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')return json(404,{ok:false,message:'Cliente no encontrado.'});return json(200,{ok:true,...await tryClubWallet({db,ref,origin,force:true})});}
+   if(body.action==='admin-sync-wallet'){
+    const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')return json(404,{ok:false,message:'Cliente no encontrado.'});
+    if(origin!=='https://deploy-preview-35--dulce-app.netlify.app')return json(403,{ok:false,message:'Esta actualización está reservada a la prueba 35.'});
+    if(!m.googleIssued&&!m.googleSaved)return json(200,{ok:true,status:'not-issued'});
+    const w=await googleWallet(false);
+    let style=await w.inspectClass();
+    if(!style.titleConfirmed)style=await w.styleClass();
+    if(!style.titleConfirmed)return json(409,{ok:false,message:'Google no confirmó todavía DulceSall como título en todos los idiomas. Consultá la plantilla antes de continuar.'});
+    const result=await tryClubWallet({db,ref,origin,force:true,update:async(member,program)=>w.update(member,program)});
+    return json(200,{ok:true,...result,titleConfirmed:true,programName:style.programName,classId:style.classId});
+   }
    return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
   }
   const walletPortal=isWalletPortalToken(body.token);
