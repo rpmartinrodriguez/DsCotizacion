@@ -5,6 +5,13 @@ import {appleStatus,syncApple} from './fidelizacion-apple.mjs';
 import {programSettings,programRef} from './fidelizacion-program.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const refFor=(db,origin,prod)=>db.collection('dsLoyaltyWalletSync'+(prod?'Live':'Test')).doc(hash(origin));
+// Version bump when the rendering or configuration of an existing pass changes.
+export function walletProgramSignature(raw){return hash(JSON.stringify({version:3,program:programSettings(raw),appleLocations:raw?.appleLocations||[]}));}
+export function walletSyncState(raw,job){
+ const signature=walletProgramSignature(raw),active=['queued','running','paused'].includes(job?.state);
+ const synced=job?.lastSuccessSignature===signature;
+ return {signature,needsSync:!synced,active,changedDuringRun:active&&job.signature!==signature,lastSuccessAt:job?.lastSuccessAt||null,lastSuccessGoal:job?.lastSuccessGoal??null,goal:programSettings(raw).goal,canRetry:job?.state==='completed'&&job.signature===signature&&job.pending>0&&Array.isArray(job.failedIds)&&job.failedIds.length===job.pending};
+}
 export function googleSyncError(e){
  if(e?.walletHttp||e?.status===503||e?.status===403||e?.status===404)return String(e.message||'Google no confirmó la actualización.').slice(0,700);
  if(e?.name==='TimeoutError'||e?.name==='AbortError')return 'Google no respondió a tiempo. Reintentá la sincronización.';
@@ -24,13 +31,16 @@ export async function syncMemberWallet({db,origin,prod,ref,program,wallet,google
 }
 export async function walletSyncAction({db,origin,prod,uid,body}){
  const ref=refFor(db,origin,prod);
- if(body.action==='wallet-bulk-status'){return {job:(await ref.get()).data()||null};}
+ const cfg=programRef(db,origin,prod,hash);
+ if(body.action==='wallet-bulk-status'){const job=(await ref.get()).data()||null;return {job,sync:walletSyncState((await cfg.get()).data(),job)};}
  if(body.action!=='wallet-bulk-start'||body.confirm!==true)throw fail(400,'Confirmá la sincronización general.');
  if(!googleClass(prod)&&!appleStatus(origin).ready)throw fail(409,'No hay Wallet habilitada.');
  return db.runTransaction(async tx=>{
-  const old=(await tx.get(ref)).data(),now=Date.now();
+  const old=(await tx.get(ref)).data(),raw=(await tx.get(cfg)).data(),now=Date.now(),signature=walletProgramSignature(raw);
   if(old&&['queued','running','paused'].includes(old.state))return {job:old};
-  const job={id:randomUUID(),origin,uid,state:'queued',cursor:'',scanned:0,total:0,processed:0,googleUpdated:0,appleUpdated:0,pending:0,skipped:0,errors:[],createdAt:now,updatedAt:now,leaseUntil:0,lease:''};
+  const retry=body.retry===true;
+  if(retry&&!walletSyncState(raw,old).canRetry)throw fail(409,'La configuración cambió o no hay errores identificados. Iniciá una actualización general.');
+  const job={id:randomUUID(),origin,uid,state:'queued',signature,programGoal:programSettings(raw).goal,cursor:'',retryIds:retry?old.failedIds:[],retryOffset:0,failedIds:[],lastSuccessSignature:old?.lastSuccessSignature||'',lastSuccessAt:old?.lastSuccessAt||null,lastSuccessGoal:old?.lastSuccessGoal??null,scanned:0,total:0,processed:0,googleUpdated:0,appleUpdated:0,pending:0,skipped:0,errors:[],createdAt:now,updatedAt:now,leaseUntil:0,lease:''};
   tx.set(ref,job);return {job};
  });
 }
@@ -45,13 +55,18 @@ export async function processWalletSync({db,origin,prod,uid,maxMs=660000}){
  const finish=async(state,error='')=>db.runTransaction(async tx=>{const j=(await tx.get(ref)).data();if(j?.id===job.id&&j.lease===lease)tx.set(ref,{state,workerError:error,lease:'',leaseUntil:0,updatedAt:Date.now()},{merge:true});});
  try{
   let wallet,googleError;
-  try{if(googleClass(prod))wallet=await googleWallet(prod);}catch(e){googleError=e;}
+  try{if(googleClass(prod)){wallet=await googleWallet(prod);if(origin==='https://deploy-preview-35--dulce-app.netlify.app'){let style=await wallet.inspectClass();if(!style.titleConfirmed)style=await wallet.styleClass();if(!style.titleConfirmed)throw fail(503,'Google no confirmó el título de la plantilla.');}}}catch(e){googleError=e;}
   const members=db.collection('dsLoyaltyMembers'+(prod?'Live':'Test'));
   while(Date.now()-start<maxMs){
-   const query=members.orderBy('__name__').limit(12),page=await (job.cursor?query.startAfter(job.cursor):query).get();
-   const program=programSettings((await programRef(db,origin,prod,hash).get()).data());
+   const raw=(await programRef(db,origin,prod,hash).get()).data();
+   if(job.signature!==walletProgramSignature(raw)){await finish('superseded','La configuración cambió. Iniciá una actualización general con los valores nuevos.');return;}
+   const retry=Boolean(job.retryIds?.length),offset=job.retryOffset||0;
+   let page;
+   if(retry){const docs=(await Promise.all(job.retryIds.slice(offset,offset+12).map(id=>members.doc(id).get()))).filter(d=>d.exists);page={docs,size:docs.length};}
+   else{const query=members.orderBy('__name__').limit(12);page=await (job.cursor?query.startAfter(job.cursor):query).get();}
+   const program=programSettings(raw);
    const eligible=page.docs.filter(d=>{const m=d.data();return m.origin===origin&&m.state==='registered'&&(m.registeredAt||0)<=job.createdAt;});
-   const delta={scanned:page.size,total:eligible.length,processed:0,googleUpdated:0,appleUpdated:0,pending:0,skipped:0,errors:[]};
+   const delta={scanned:page.size,total:eligible.length,processed:0,googleUpdated:0,appleUpdated:0,pending:0,skipped:0,errors:[],failedIds:[]};
    for(let i=0;i<eligible.length;i+=3){
     await Promise.all(eligible.slice(i,i+3).map(async d=>{
      let s;try{s=await syncMemberWallet({db,origin,prod,ref:d.ref,program,wallet,googleError});}catch(e){s={google:'pending',apple:'not-issued',detail:googleSyncError(e)};}
@@ -59,19 +74,21 @@ export async function processWalletSync({db,origin,prod,uid,maxMs=660000}){
      if(s.google==='updated')delta.googleUpdated++;
      if(s.apple==='accepted')delta.appleUpdated++;
      const pending=s.google==='pending'||s.apple==='pending'||s.apple==='no-devices'||(d.data().appleIssued&&s.apple==='not-configured');
-     if(pending){delta.pending++;delta.errors.push({name:String(d.data().name||'Cliente').slice(0,100),detail:s.detail||'Apple Wallet: '+s.apple});}
+     if(pending){delta.pending++;delta.failedIds.push(d.id);delta.errors.push({name:String(d.data().name||'Cliente').slice(0,100),detail:s.detail||'Apple Wallet: '+s.apple});}
      else if(s.google==='not-issued'&&s.apple!=='accepted')delta.skipped++;
     }));
    }
-   const done=page.size<12;
+   const done=retry?offset+12>=job.retryIds.length:page.size<12;
    job=await db.runTransaction(async tx=>{
-    const current=(await tx.get(ref)).data();if(current?.id!==job.id||current.lease!==lease)return null;
-    const next={...current,cursor:page.docs.at(-1)?.id||current.cursor,errors:[...current.errors,...delta.errors].slice(0,30),updatedAt:Date.now(),leaseUntil:Date.now()+leaseMs};
+    const current=(await tx.get(ref)).data(),latestRaw=(await tx.get(programRef(db,origin,prod,hash))).data();if(current?.id!==job.id||current.lease!==lease)return null;
+    const changed=walletProgramSignature(latestRaw)!==job.signature;
+    const next={...current,cursor:page.docs.at(-1)?.id||current.cursor,retryOffset:retry?offset+12:0,failedIds:[...(current.failedIds||[]),...delta.failedIds].slice(0,5000),errors:[...current.errors,...delta.errors].slice(0,30),updatedAt:Date.now(),leaseUntil:Date.now()+leaseMs};
     for(const key of ['scanned','total','processed','googleUpdated','appleUpdated','pending','skipped'])next[key]=(current[key]||0)+delta[key];
-    if(done)Object.assign(next,{state:'completed',lease:'',leaseUntil:0});
+    if(changed)Object.assign(next,{state:'superseded',workerError:'La configuración cambió durante el proceso. Actualizá nuevamente.',lease:'',leaseUntil:0});
+    else if(done){Object.assign(next,{state:'completed',lease:'',leaseUntil:0});if(!next.pending)Object.assign(next,{lastSuccessSignature:job.signature,lastSuccessAt:Date.now(),lastSuccessGoal:job.programGoal});}
     tx.set(ref,next);return next;
    });
-   if(!job||done)return;
+   if(!job||done||job.state==='superseded')return;
   }
   await finish('paused','Se alcanzó el tiempo de ejecución. Continuá desde el último grupo guardado.');
  }catch(e){if(job)await finish('paused',googleSyncError(e)).catch(()=>{});}
