@@ -84,7 +84,7 @@ async function walletSetup(button,action){
   const d=await api(action,action==='wallet-create'||action==='wallet-style'?{confirm:true}:{});
   if(!d.exists){output.textContent='Conexión correcta. Falta crear la plantilla: '+d.classId;return;}
   const approved=String(d.reviewStatus||'').toUpperCase()==='APPROVED';
-  output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Clase aprobada. Verificá también el acceso de publicación del emisor.':' · Pendiente de revisión de Google; no confirma emisión pública.')+(action==='wallet-style'?(d.noticeVisible?' · Google confirmó el campo Último aviso en el frente.':' · No se confirmó el campo Último aviso.')+(d.locationsPreserved?' · Ubicaciones conservadas: '+d.locationCount: ' · Atención: revisar las ubicaciones.'):'');
+  output.textContent=(d.created?'Plantilla creada. ':'Plantilla encontrada. ')+d.classId+' · Estado Google: '+(d.reviewStatus||'sin estado')+(approved?' · Clase aprobada. Verificá también el acceso de publicación del emisor.':' · Pendiente de revisión de Google; no confirma emisión pública.')+(action==='wallet-style'?(' · Título: '+(d.programName||'sin confirmar')+(d.titleConfirmed?' (confirmado por Google)':' (revisar título)'))+(d.noticeVisible?' · Google confirmó el campo Último aviso en el frente.':' · No se confirmó el campo Último aviso.')+(d.locationsPreserved?' · Ubicaciones conservadas: '+d.locationCount: ' · Atención: revisar las ubicaciones.'):'');
  }catch(e){output.textContent=e.message;}
  finally{button.disabled=false;}
 }
