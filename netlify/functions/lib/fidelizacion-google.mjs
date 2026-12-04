@@ -101,7 +101,7 @@ export async function googleWallet(production){
    if(uri(result)!==expected)result=await request(resource);
    if(uri(result)!==expected)throw fail('Google no confirmó el enlace del Club en la tarjeta. Podés reintentar.');
   }
-  const matches=o=>o?.classId===classId&&o?.loyaltyPoints?.balance?.string===fields.loyaltyPoints?.balance?.string&&o?.heroImage?.sourceUri?.uri===fields.heroImage?.sourceUri?.uri;
+  const matches=o=>o?.classId===classId&&o?.loyaltyPoints?.balance?.string===fields.loyaltyPoints?.balance?.string&&(!fields.heroImage||o?.heroImage?.sourceUri?.uri===fields.heroImage.sourceUri.uri);
   if(!matches(result))result=await request(resource);
   if(!matches(result))throw fail('Google no confirmó el saldo o la nueva imagen de sellos. Reintentá esta tarjeta.');
   return result;
