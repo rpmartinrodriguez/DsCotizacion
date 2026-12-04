@@ -1,6 +1,7 @@
 import {createHmac,timingSafeEqual} from 'node:crypto';
-import {readServiceAccount} from './push-admin.mjs';
+import {readServiceAccount,productionOrigin} from './push-admin.mjs';
 export const walletPortalOrigin='https://deploy-preview-35--dulce-app.netlify.app';
+const allowedOrigin=origin=>origin===walletPortalOrigin||origin===productionOrigin;
 const pattern=/^w\.(DS-[A-F0-9]{24})\.([a-f0-9]{64})$/;
 export const isWalletPortalToken=v=>typeof v==='string'&&pattern.test(v);
 function signature(origin,card,key){
@@ -8,20 +9,20 @@ function signature(origin,card,key){
  return createHmac('sha256',scoped).update(origin+'|'+card).digest('hex');
 }
 export function walletPortalToken(member,key){
- if(member?.origin!==walletPortalOrigin||member.state!=='registered'||!/^DS-[A-F0-9]{24}$/.test(member.card||''))return null;
+ if(!allowedOrigin(member?.origin)||member.state!=='registered'||!/^DS-[A-F0-9]{24}$/.test(member.card||''))return null;
  return 'w.'+member.card+'.'+signature(member.origin,member.card,key);
 }
 export function verifyWalletPortalToken(token,origin,key){
- if(origin!==walletPortalOrigin||!isWalletPortalToken(token))return null;
+ if(!allowedOrigin(origin)||!isWalletPortalToken(token))return null;
  const [,card,sig]=pattern.exec(token);
  const expected=signature(origin,card,key);
  return timingSafeEqual(Buffer.from(sig,'hex'),Buffer.from(expected,'hex'))?card:null;
 }
 export async function resolveWalletPortalRef({db,origin,token}){
- if(origin!==walletPortalOrigin||process.env.CONTEXT==='production'||!isWalletPortalToken(token))return null;
+ if(!allowedOrigin(origin)||(origin===productionOrigin?process.env.CONTEXT!=='production':process.env.CONTEXT==='production')||!isWalletPortalToken(token))return null;
  const card=verifyWalletPortalToken(token,origin,readServiceAccount().privateKey);
  if(!card)return null;
- const q=await db.collection('dsLoyaltyMembersTest').where('card','==',card).limit(2).get();
+ const q=await db.collection('dsLoyaltyMembers'+(origin===productionOrigin?'Live':'Test')).where('card','==',card).limit(2).get();
  if(q.size!==1)return null;
  const d=q.docs[0],m=d.data();
  return m.origin===origin&&m.state==='registered'&&(m.googleIssued||m.googleSaved)?d.ref:null;
