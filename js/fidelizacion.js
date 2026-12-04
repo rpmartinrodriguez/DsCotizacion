@@ -1,4 +1,4 @@
-import {setupLoyaltyWorkspace} from './loyalty-workspace.js?v=2';
+import {setupLoyaltyWorkspace} from './loyalty-workspace.js?v=3';
 import {posterBlob,downloadPoster,openPoster} from './loyalty-poster.js?v=1';
 import {setupClub} from './club.js?v=14';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
@@ -98,28 +98,38 @@ const qrPanel=node('section','');qrPanel.className='loyal-panel loyal-fixed-qr';
 const qrShortcut=node('button','QR de registro y cartel PDF');qrShortcut.type='button';qrShortcut.className='loyal-qr-shortcut';qrShortcut.onclick=()=>switchTab('qr');$('overview').append(qrShortcut);
 walletPanel.classList.add('loyal-wallet-panel');birthPanel.classList.add('loyal-birthday-panel');purchasePanel.classList.add('loyal-purchase-panel');clientPanel.classList.add('loyal-clients-panel');
 $('design-action').insertBefore($('wallet-style'),$('design-result'));
- const mpPanel=node('section','');mpPanel.className='loyal-panel';mpPanel.append(node('h2','Mercado Pago'),$('club').querySelector('[data-club="mp-settings"]'));
+ walletPanel.querySelector('.loyal-bulk-sync').after($('design-action'),$('settings').querySelector('.loyal-preview-section'));
  const appleNear=walletPanel.querySelector('#loyal-apple-locations')?.closest('details');if(appleNear)$('location').append(appleNear);
- const club=setupClub(api,$('club'),{integrationRoot:mpPanel,onIntegrations:()=>switchTab('wallet')});
- const panes={club:[$('club')],summary:[$('overview')],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,mpPanel],qr:[qrPanel],push:[$('push-center'),birthPanel,$('location'),$('send')],settings:[$('settings')]};
+ const retired=$('retired-list').closest('details');walletPanel.append(retired);
+ const pushPanel=$('push-center'),campaignPanel=node('section','');campaignPanel.className='loyal-panel';campaignPanel.append(node('h2','Crear campaña o cupón'));
+ const campaignForm=$('campaign-form'),campaignStatus=$('campaign-status'),campaignResults=$('campaign-results');
+ const composerHome=node('div','');composerHome.className='lw-composer-home';campaignForm.before(composerHome);composerHome.append(campaignForm,campaignStatus,campaignResults);
+ const campaignHome=node('div','');campaignHome.className='lw-composer-home';campaignPanel.append(campaignHome);
+ campaignPanel.append($('marketing-kind').closest('.loyal-subsection'),$('marketing-list').closest('.loyal-subsection'));
+ const campaignHint=node('p','');campaignHint.className='loyal-muted';campaignHint.textContent='El borrador de destinatarios y mensaje se conserva al cambiar entre Notificaciones y Campañas.';campaignPanel.insertBefore(campaignHint,campaignHome);
+ const notifyHint=node('p','Para programar un aviso o emitir un cupón, utilizá Campañas. El borrador se conserva.');notifyHint.className='loyal-muted';pushPanel.append(notifyHint);
+ const club=setupClub(api,$('club'));
+ const panes={club:[$('club')],summary:[$('overview')],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('location')],qr:[qrPanel],push:[pushPanel,birthPanel,$('send')],campaigns:[campaignPanel],settings:[$('settings')]};
 for(const [name,sections] of Object.entries(panes)){const div=node('div','');div.className='loyal-pane';div.dataset.loyalPane=name;for(const s of sections)div.append(s);adminRoot.append(div);}
 const workspace=setupLoyaltyWorkspace(adminRoot,panes,name=>switchTab(name));
 function switchTab(name){
- if(!panes[name])name='summary';tab=name;workspace.select(name);
+ if(!panes[name])name='summary';tab=name;
  for(const p of adminRoot.querySelectorAll('[data-loyal-pane]'))p.hidden=p.dataset.loyalPane!==name;
- for(const b of adminRoot.querySelectorAll('[data-loyal-tab]')){b.classList.toggle('active',b.dataset.loyalTab===name);b.setAttribute('aria-pressed',String(b.dataset.loyalTab===name));}
+ workspace.select(name);
+ if(name==='push'||name==='campaigns'){const home=name==='campaigns'?campaignHome:composerHome;home.append(campaignForm,campaignStatus,campaignResults);campaignForm.querySelector('.loyal-confirm-section').hidden=name==='campaigns';}
  if((name==='clients'||name==='purchases')&&detail)document.querySelector('[data-loyal-pane="'+name+'"]').append($('detail'));
  if(name==='qr'&&!qrLoaded)loadQR().catch(e=>{$('qr-note').textContent=e.message;});
  if(name==='settings'){drawPreview();loadBulkWallet().catch(showBulkError);}
  if(name==='club')club.load();
  if(name==='clients'&&!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});
- if(name==='push'){renderTargets();loadMarketing().catch(e=>{$('marketing-status').textContent=e.message;});if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
+ if(name==='push'){renderTargets();if(!pushHistoryLoaded)loadPushHistory().catch(e=>{$('push-history').textContent=e.message;});}
+ if(name==='campaigns'){renderTargets();loadMarketing().catch(e=>{$('marketing-status').textContent=e.message;});}
  if(name==='summary'&&auth.currentUser)loadBulkWallet().catch(showBulkError);
- if(name==='wallet')club.load();
- if(name==='push'&&ready&&!locationsLoaded)loadLocations().catch(e=>{$('location-status').textContent=e.message;});
+ if(name==='wallet'){loadBulkWallet().catch(showBulkError);if(!retiredLoaded)loadRetired().catch(e=>{$('retired-list').textContent=e.message;});drawPreview();}
+ if(name==='wallet'&&ready&&!locationsLoaded)loadLocations().catch(e=>{$('location-status').textContent=e.message;});
 }
 for(const b of adminRoot.querySelectorAll('[data-loyal-tab]'))b.onclick=()=>switchTab(b.dataset.loyalTab);
-$('sync-summary-open').onclick=()=>switchTab('settings');
+$('sync-summary-open').onclick=()=>switchTab('wallet');
 switchTab('summary');
 function renderKpis(){
  const active=rows.filter(m=>m.state==='registered');$('kpis').replaceChildren();
@@ -130,7 +140,7 @@ function fillProgram(){for(const [id,key] of [['goal','goal'],['reward','reward'
 function readProgram(){return {goal:Number($('goal').value),reward:$('reward').value.trim(),mode:$('mode').value,minimum:Number($('minimum').value),perAmount:Number($('per').value),birthdays:$('program-birthdays').checked,promotions:$('program-promotions').checked,rewardPercent:Number($('reward-percent').value),rewardCategories:$('reward-categories').value.trim()};}
 function drawPreview(){const p=readProgram(),goal=Math.min(100,Math.max(1,p.goal||10)),n=Math.min(3,goal);$('per-label').hidden=p.mode!=='amount';$('preview-count').textContent=n+' / '+goal+' sellos';$('preview-dots').style.setProperty('--stamp-cols',String(goal<=6?goal:5));$('preview-dots').replaceChildren();for(let i=0;i<goal;i++){const x=node('span',i<n?'✓':'');x.className=i<n?'filled':'';$('preview-dots').append(x);}$('preview-text').textContent=n===goal?'Objetivo alcanzado':('Te faltan '+(goal-n)+' sellos'+(p.reward?' para '+p.reward:'.'));}
 $('program-form').oninput=()=>{drawPreview();const dirty=JSON.stringify(readProgram())!==JSON.stringify(program);$('program-status').textContent=dirty?'Tenés cambios sin guardar. Guardalos antes de actualizar las tarjetas.':'';};
-$('program-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('program-form').querySelector('button'),async()=>{const d=await api('program-save',{program:readProgram()});program=d.program;fillProgram();if(detail)setDetail(detail);else render();renderTargets();$('program-status').textContent='Ajustes guardados. Revisá el estado de actualización de las tarjetas debajo.';await loadBulkWallet();});};
+$('program-form').onsubmit=e=>{e.preventDefault();run(e.submitter||$('program-form').querySelector('button'),async()=>{const d=await api('program-save',{program:readProgram()});program=d.program;fillProgram();if(detail)setDetail(detail);else render();renderTargets();$('program-status').textContent='Ajustes guardados. Entrá a Tarjetas y sincronización para actualizar los pases emitidos.';await loadBulkWallet();});};
 function updateEarned(){const a=Number($('amount').value);const n=a<=0||a<program.minimum?0:program.mode==='amount'?Math.min(1000,Math.floor(Math.round(a*100)/Math.round(program.perAmount*100))):1;$('earned').textContent='Sellos de esta compra: '+n;}
 $('amount').oninput=updateEarned;
 $('print').onclick=()=>{if(!qrData)return;const win=window.open('about:blank','_blank');if(win)try{win.opener=null;win.document.title='Preparando cartel Dulce Sall';win.document.body.textContent='Preparando PDF…';}catch{}run($('print'),async()=>{try{const format=$('poster-format').value,blob=await posterBlob(qrData,format);if(!openPoster(blob,win)){downloadPoster(blob,'dulce-sall-registro-'+format+(qrData.production?'':'-prueba')+'.pdf');$('qr-note').textContent='El navegador bloqueó la ventana. Abrí el PDF descargado para imprimir.';}else $('qr-note').textContent='PDF abierto. Usá Imprimir en el visor del navegador.';}catch(e){win?.close();throw e;}});};
@@ -164,7 +174,7 @@ for(const btn of document.querySelectorAll('[data-push-template]'))btn.onclick=(
 async function loadPushHistory(){const d=await api('push-history');$('push-history').replaceChildren();if(!d.items.length)$('push-history').append(node('p','Todavía no hay envíos registrados.'));for(const [i,v] of d.items.entries()){const row=node('article','');row.className='loyal-history-item'+(i===0?' latest':'');if(i===0)row.append(node('small','Último intento registrado'));row.append(node('strong',v.title||'Aviso'),node('p',v.message||''),node('small',new Date(v.at).toLocaleString('es-AR')+' · '+(v.status||'sin estado')+' · '+v.card));$('push-history').append(row);}if(d.limited)$('push-history').append(node('p','Últimos 100 intentos del entorno, filtrados para este sitio.'));pushHistoryLoaded=true;}
 $('push-history-reload').onclick=()=>run($('push-history-reload'),loadPushHistory);
 $('campaign-form').onsubmit=async e=>{
- e.preventDefault();if(campaignBusy||!program.promotions||!ready||!audienceSelected()||!$('campaign-confirm').checked)return;
+ e.preventDefault();if(tab!=='push'||campaignBusy||!program.promotions||!ready||!audienceSelected()||!$('campaign-confirm').checked)return;
  await saveMarketing(true);
 };
 function locationValues(){const raw=$('locations').value.trim();if(!raw)return [];return raw.split(/\n+/).map(line=>{const s=line.split(',').map(v=>v.trim());if(s.length!==2||s.some(v=>!/^[-+]?\d+(?:\.\d+)?$/.test(v)))throw Error('Formato: latitud, longitud (usar punto decimal).');const [latitude,longitude]=s.map(Number);if(Math.abs(latitude)>90||Math.abs(longitude)>180)throw Error('Coordenadas fuera de rango.');return {latitude,longitude};});}
@@ -183,7 +193,7 @@ async function retire(mode,button){
  if(!detail)return;const m=detail;
  if(!confirm((mode==='reset'?'¿Reiniciar el registro de ':'¿Eliminar los datos activos de ')+m.name+'? Perderá el saldo de sellos y su tarjeta dejará de ser válida.'))return;
  if(mode==='delete'&&prompt('Escribí ELIMINAR para confirmar la baja de los datos activos. Los comprobantes y auditoría se conservan.')!=='ELIMINAR')return;
- await run(button,async()=>{const d=await api('retire-member',{id:m.id,mode,confirm:true});if(detail?.id===m.id){detail=null;$('detail').hidden=true;}rows=rows.filter(r=>r.id!==m.id);await load();await loadRetired();status('Cliente dado de baja. Puede registrarse de nuevo. '+(d.revocation==='revoked'?'Baja de Wallet confirmada.':'Baja de Wallet pendiente: reintentá desde Clientes.'));});
+ await run(button,async()=>{const d=await api('retire-member',{id:m.id,mode,confirm:true});if(detail?.id===m.id){detail=null;$('detail').hidden=true;}rows=rows.filter(r=>r.id!==m.id);await load();await loadRetired();status('Cliente dado de baja. Puede registrarse de nuevo. '+(d.revocation==='revoked'?'Baja de Wallet confirmada.':'Baja de Wallet pendiente: reintentá desde Wallets.'));});
 }
 $('reset-member').onclick=()=>retire('reset',$('reset-member'));
 $('delete-member').onclick=()=>retire('delete',$('delete-member'));
@@ -278,7 +288,7 @@ async function loadBulkWallet(snapshot){
 function showBulkError(e){walletBulkUiError=e.message;$('wallet-bulk-status').textContent=e.message;$('sync-summary-text').textContent='No se pudo consultar el estado de las tarjetas.';}
 async function beginBulk(retry=false){
  if(walletBulkStarting)return;
- if(JSON.stringify(readProgram())!==JSON.stringify(program)){$('program-status').textContent='Guardá los cambios del programa antes de actualizar las tarjetas.';return;}
+ if(JSON.stringify(readProgram())!==JSON.stringify(program)){switchTab('settings');$('program-status').textContent='Guardá los cambios del programa antes de actualizar las tarjetas.';return;}
  if(!confirm(retry?'¿Reintentar únicamente las tarjetas pendientes?':'¿Actualizar todas las tarjetas emitidas con los ajustes guardados? No se enviarán promociones.'))return;
  walletBulkStarting=true;walletBulkUiError='';$('wallet-bulk-status').textContent='Iniciando actualización por lotes…';$('wallet-bulk-start').disabled=true;$('wallet-bulk-retry').disabled=true;
  try{await api('wallet-bulk-start',{confirm:true,retry});await startWalletWorker();}catch(e){showBulkError(e);}finally{walletBulkStarting=false;try{await loadBulkWallet();}catch(e){showBulkError(e);}}
