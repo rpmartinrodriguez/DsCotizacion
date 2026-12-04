@@ -11,6 +11,10 @@ export function cleanWalletObject(current,values){
  const {accountId,barcode,rotatingBarcode,hasUsers,hasLinkedDevice,classReference,version,notifyPreference,kind,...keep}=current;
  return {...keep,...values};
 }
+export function walletBrandTitle(production){
+ if(production)return {programName:'Tarjeta de fidelización'};
+ return {programName:'DulceSall',issuerName:'Dulce Sall · Fidelización',localizedProgramName:{defaultValue:{language:'es-AR',value:'DulceSall'}},localizedIssuerName:{defaultValue:{language:'es-AR',value:'Dulce Sall · Fidelización'}}};
+}
 function cardTemplate(){
  const row=path=>({oneItem:{item:{firstValue:{fields:[{fieldPath:path}]}}}});
  return {cardTemplateOverride:{cardRowTemplateInfos:[{twoItems:{startItem:{firstValue:{fields:[{fieldPath:'object.accountName'}]}},endItem:{firstValue:{fields:[{fieldPath:'object.loyaltyPoints.balance'}]}}}},row("object.textModulesData['ds_progress']"),row("object.textModulesData['ds_latest_notice']")]}};
@@ -101,7 +105,7 @@ export async function googleWallet(production){
    if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const existing=await inspectClass();
    if(existing.exists)return {...existing,created:false};
-   const data={id:classId,issuerName:'Dulce Sall',programName:production?'Tarjeta de fidelización':'Dulce Sall · Prueba',programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW'};
+   const data={id:classId,issuerName:'Dulce Sall',...walletBrandTitle(production),programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW'};
    try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data,{locationDiagnostic:true}))};}
    catch(e){if(e.walletHttp===409)return {...await inspectClass(),created:false};throw e;}
   },
@@ -109,11 +113,11 @@ export async function googleWallet(production){
    const authorized=production?'3388000000023253659.dulcesall_fidelizacion':'3388000000023253659.dulcesall_fidelizacion_test';
    if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const before=await request(classPath);
-   const style={programName:'Tarjeta de fidelización',hexBackgroundColor:'#FF96C5',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
+   const style={...walletBrandTitle(production),hexBackgroundColor:'#FF96C5',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
    const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});
    const confirmed=await request(classPath);
    const noticeVisible=confirmed.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.some(r=>r.oneItem?.item?.firstValue?.fields?.some(f=>f.fieldPath==="object.textModulesData['ds_latest_notice']"))===true;
-   return {exists:true,...summary(confirmed),noticeVisible,locationsPreserved:sameLocations(before.merchantLocations||[],confirmed.merchantLocations||[]),locationCount:(confirmed.merchantLocations||[]).length};
+   return {exists:true,...summary(confirmed),titleConfirmed:confirmed.programName===style.programName&&(production||confirmed.localizedProgramName?.defaultValue?.value==='DulceSall'),noticeVisible,locationsPreserved:sameLocations(before.merchantLocations||[],confirmed.merchantLocations||[]),locationCount:(confirmed.merchantLocations||[]).length};
   },
   async issue(member,origin,program){
    const id=objectId(member.card);
