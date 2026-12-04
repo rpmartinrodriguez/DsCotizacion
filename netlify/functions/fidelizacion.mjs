@@ -1,3 +1,4 @@
+import {isWalletPortalToken,resolveWalletPortalRef} from './lib/club-wallet-portal.mjs';
 import {clubAction} from './lib/fidelizacion-club.mjs';
 import {submitClubRequest,requestView} from './lib/club-web.mjs';
 import {clubView} from '../../shared/club-core.mjs';
@@ -58,8 +59,11 @@ export default async function(request,context){
   const settingsRef=programRef(db,origin,prod,hash);
   const program=programSettings((await settingsRef.get()).data());
   if(publicActions.includes(action)){
-   if(!validId(body.token))fail(404,'Invitación inválida.');
-   const ref=members.doc(hash(body.token));
+   const walletPortal=isWalletPortalToken(body.token);
+   if(walletPortal&&action!=='invite-status')fail(403,'Este enlace permite consultar tu tarjeta y gestionar el Club.');
+   if(!walletPortal&&!validId(body.token))fail(404,'Invitación inválida.');
+   const ref=walletPortal?await resolveWalletPortalRef({db,origin,token:body.token}):members.doc(hash(body.token));
+   if(!ref)fail(404,'Enlace de tarjeta inválido o vencido.');
    if(action==='public-register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
     if(!validContact(name,phone,birthdate)||!validDni(dni)||body.accept!==true)fail(400,'Revisá los datos y aceptá el aviso de privacidad.');
