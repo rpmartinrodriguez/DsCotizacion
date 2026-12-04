@@ -63,7 +63,7 @@ export async function googleWallet(production){
   const origin=member.origin;
   const imageOrigin=production?'https://dulce-app.netlify.app':typeof origin==='string'&&/^https:\/\/[a-z0-9-]+--dulce-app\.netlify\.app$/.test(origin)?origin:null;
   const filled=Math.max(0,Math.min(n,p.goal));
-  const heroImage=imageOrigin?{sourceUri:{uri:imageOrigin+'/.netlify/functions/loyalty-stamps-image?goal='+p.goal+'&filled='+filled+'&v=2'},contentDescription:{defaultValue:{language:'es-AR',value:filled+' de '+p.goal+' sellos completados'}}}:null;
+  const heroImage=imageOrigin?{sourceUri:{uri:imageOrigin+'/.netlify/functions/loyalty-stamps-image?goal='+p.goal+'&filled='+filled+'&v='+(!production&&imageOrigin==='https://deploy-preview-35--dulce-app.netlify.app'?'3':'2')},contentDescription:{defaultValue:{language:'es-AR',value:filled+' de '+p.goal+' sellos completados'}}}:null;
   return {accountName:member.name,loyaltyPoints:{label:'Sellos',balance:{string:n+' / '+p.goal}},textModulesData:modules,...(portal?{appLinkData:portal.appLinkData}:{}),...(heroImage?{heroImage}:{})};
  };
  const path=card=>'/loyaltyObject/'+encodeURIComponent(objectId(card));
