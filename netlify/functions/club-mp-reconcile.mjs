@@ -1,4 +1,4 @@
-import {admin} from './lib/push-admin.mjs';
+import {admin,productionOrigin} from './lib/push-admin.mjs';
 import {runClubReconciliation,testOrigin} from './lib/club-mp-reconcile.mjs';
 export const config={schedule:'*/5 * * * *'};
 export default async function(){
