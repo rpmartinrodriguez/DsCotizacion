@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {hash} from './push-admin.mjs';
+import {hash,productionOrigin} from './push-admin.mjs';
 import {googleWallet} from './fidelizacion-google.mjs';
 import {programSettings,programRef} from './fidelizacion-program.mjs';
 import {clubWalletSignature} from '../../../shared/club-wallet.mjs';
@@ -13,8 +13,8 @@ export function clubWalletStatus(m,at=Date.now()){
  if(!s||s.version!==3||s.signature!==clubWalletSignature(m,at))return {status:'pending',at:s?.at||null};
  return {status:s.status,at:s.at||null};
 }
-export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p)=>{const w=await googleWallet(false);await w.update(m,p);}}){
- if(origin!==clubWalletOrigin||process.env.CONTEXT==='production')return {status:'disabled'};
+export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p)=>{const w=await googleWallet(origin===productionOrigin);await w.update(m,p);}}){
+ if(origin===productionOrigin?process.env.CONTEXT!=='production':origin!==clubWalletOrigin||process.env.CONTEXT==='production')return {status:'disabled'};
  const now=Date.now(),lease=randomUUID();
  const claim=await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data();
@@ -30,7 +30,7 @@ export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p
  try{
   const m=(await ref.get()).data();
   if(canSyncClubWallet(m,origin)&&clubWalletSignature(m)===claim.signature){
-   const p=programSettings((await programRef(db,origin,false,hash).get()).data());
+   const p=programSettings((await programRef(db,origin,origin===productionOrigin,hash).get()).data());
    await update(m,p);status='updated';
   }
  }catch{console.warn('club wallet: actualización pendiente');}
