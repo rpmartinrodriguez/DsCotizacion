@@ -243,7 +243,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
   if(firstApproval)tx.set(mpActivityRef(db,origin),{lastPayment:notice},{merge:true});
   return {status,simulated:!mpLive(origin),firstApproval,notice,notification:notifications[status]||null};
  });
- if(!result.ignored)await tryClubWallet({db,origin,ref});
+ if(!result.ignored)await tryClubWallet({db,origin,ref}); // Does not update a retired or foreign pass.
  await sendClubNotice(db,origin,result.notification);
  return result;
 }
