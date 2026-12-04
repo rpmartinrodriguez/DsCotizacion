@@ -1,6 +1,6 @@
 import {setupLoyaltyWorkspace} from './loyalty-workspace.js?v=3';
 import {posterBlob,downloadPoster,openPoster} from './loyalty-poster.js?v=1';
-import {setupClub} from './club.js?v=14';
+import {setupClub} from './club.js?v=15';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';
