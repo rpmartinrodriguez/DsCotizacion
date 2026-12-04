@@ -284,7 +284,9 @@ export default async function(request,context){
   }
   if(['wallet-style','wallet-style-test'].includes(action)){
    if(body.confirm!==true||(prod&&action==='wallet-style-test'))fail(403,'Confirmá la actualización de la plantilla del entorno actual.');
-   const wallet=await googleWallet(prod);return json(200,{ok:true,...await wallet.styleClass()});
+   const wallet=await googleWallet(prod),result=await wallet.styleClass();
+   if(result.titleConfirmed)await settingsRef.set({walletDesignRevision:Date.now()},{merge:true});
+   return json(200,{ok:true,...result});
   }
   if(['wallet-check','wallet-create','wallet-create-test'].includes(action)){
    if(action!=='wallet-check'&&(body.confirm!==true||(prod&&action==='wallet-create-test')))fail(403,'Confirmá la creación de la plantilla del entorno actual.');
