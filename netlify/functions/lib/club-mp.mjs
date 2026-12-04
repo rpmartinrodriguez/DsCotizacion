@@ -47,9 +47,14 @@ export function verifySignature({id,requestId,signature,secret}){
  const expected=createHmac('sha256',secret).update('id:'+id.toLowerCase()+';request-id:'+requestId+';ts:'+parts.ts+';').digest();
  return timingSafeEqual(expected,Buffer.from(parts.v1,'hex'));
 }
-export function subscriptionView(m){
+export function normalizedPayerEmail(value){
+ if(typeof value!=='string')return '';
+ const email=value.trim().toLowerCase();
+ return email.length<=254&&/^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email)?email:'';
+}
+export function subscriptionView(m,{admin=false}={}){
  const s=m?.clubMp;
- return s?{planId:s.planId,planName:s.planName,priceCents:s.priceCents,status:s.status,nextPaymentAt:s.nextPaymentAt||null,lastPaymentStatus:s.lastPaymentStatus||null,hasCheckout:Boolean(s.checkoutUrl)}:null;
+ return s?{planId:s.planId,planName:s.planName,priceCents:s.priceCents,status:s.status,nextPaymentAt:s.nextPaymentAt||null,lastPaymentStatus:s.lastPaymentStatus||null,hasCheckout:Boolean(s.checkoutUrl),...(admin?{payerEmail:normalizedPayerEmail(s.payerEmail),payerEmailSource:s.payerEmailSource==='provider'?'provider':normalizedPayerEmail(s.payerEmail)?'entered':null}:{})}:null;
 }
 const attemptRef=(db,origin,reference)=>db.collection('dsClubMpAttemptsTest').doc(hash(origin+'|'+reference));
 export function checkoutBody({plan,email,reference,origin}){
@@ -63,7 +68,7 @@ function checkoutUrl(v){
 export async function createSubscription({db,ref,origin,body}){
  const config=mpConfig();if(!config.ready)fail(503,'La conexión de prueba aún no está configurada.');
  await requireTestSeller(config);
- const email=String(body.email||'').trim().toLowerCase();
+ const email=normalizedPayerEmail(body.email);
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||body.confirm!==true||!validId(body.planId)||!Number.isSafeInteger(body.expectedCents))fail(400,'Confirmá el plan, precio y correo electrónico.');
  const reference='dsclub-'+randomUUID();
  const result=await db.runTransaction(async tx=>{
@@ -74,11 +79,11 @@ export async function createSubscription({db,ref,origin,body}){
   if(m.club?.status==='active'&&m.club.endAt>Date.now())fail(409,'Ya tenés una membresía vigente.');
   const old=m.clubMp;
   if(old&&!['cancelled','failed'].includes(old.status)){
-   if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl)return {existing:old.checkoutUrl};
+   if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl){if(old.payerEmail&&old.payerEmail!==email)fail(409,'El intento pendiente fue creado con otro correo. Consultá el estado o cancelalo antes de iniciar otro.');return {existing:old.checkoutUrl};}
    fail(409,'Ya existe una contratación o intento pendiente. Verificá su estado antes de iniciar otro.');
   }
   const planSnapshot=settings.plans.find(x=>x.id===p.id);
-  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,benefits:planSnapshot.benefits||[],status:'creating',createdAt:Date.now()};
+  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,benefits:planSnapshot.benefits||[],status:'creating',payerEmail:email,payerEmailSource:'entered',createdAt:Date.now()};
   tx.update(ref,{clubMp:state});
   tx.set(attemptRef(db,origin,reference),{origin,memberId:ref.id,...state});
   return {plan:p,state};
@@ -114,7 +119,9 @@ export async function reconcileSubscription({db,origin,id}){
   const state={...m.clubMp,id,status,nextPaymentAt:status==='cancelled'?null:Date.parse(d.next_payment_date)||null,updatedAt:Date.now()};
   if(status==='pending'&&d.init_point){try{state.checkoutUrl=checkoutUrl(d.init_point);}catch{}}
   if(status==='cancelled')state.cancelNotice={kind:'cancelled',key:id,title:'Renovación cancelada',body:attempt.planName+' · '+String(m.name||'Socio').slice(0,100)};
-  tx.update(ref,{clubMp:state});tx.update(a,{id,status});
+  const returnedEmail=normalizedPayerEmail(d.payer_email);
+  if(returnedEmail&&!state.payerEmail){state.payerEmail=returnedEmail;state.payerEmailSource='provider';}
+  tx.update(ref,{clubMp:state});tx.update(a,{id,status,...(state.payerEmail?{payerEmail:state.payerEmail,payerEmailSource:state.payerEmailSource||'entered'}:{})});
   return {status,memberId:ref.id,notification:status==='cancelled'?state.cancelNotice:null};
  });
  if(result.status==='cancelled'&&result.memberId)await tryClubWallet({db,origin,ref:db.collection('dsLoyaltyMembersTest').doc(result.memberId)});
