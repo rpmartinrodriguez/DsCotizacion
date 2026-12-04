@@ -11,7 +11,7 @@ export const mpLive=origin=>origin===productionOrigin;
 export const mpSuffix=origin=>mpLive(origin)?'Live':'Test';
 export const mpSource=origin=>mpLive(origin)?'mp-live':'mp-test';
 export function mpOriginAllowed(origin,env=process.env){
- return mpLive(origin)?env.CONTEXT==='production':origin===mpTestOrigin&&env.CONTEXT!=='production';
+ return mpLive(origin)?env.CLUB_MP_LIVE_CONTEXT==='production':origin===mpTestOrigin&&env.CLUB_MP_LIVE_CONTEXT!=='production'&&env.CONTEXT!=='production';
 }
 export function mpConfig(env=process.env,origin=mpTestOrigin){
  const live=mpLive(origin),token=String(env[live?'CLUB_MP_LIVE_ACCESS_TOKEN':'CLUB_MP_TEST_ACCESS_TOKEN']||'').trim(),secret=String(env[live?'CLUB_MP_LIVE_WEBHOOK_SECRET':'CLUB_MP_TEST_WEBHOOK_SECRET']||'').trim();
@@ -84,7 +84,7 @@ function checkoutUrl(v){
  return u.href;
 }
 export async function createSubscription({db,ref,origin,body}){
- const config=mpConfigFor(origin);if(!config.ready||!config.enabled)fail(503,'Las nuevas contrataciones de este entorno todavía no están habilitadas.');
+ const config=mpConfigFor(origin);if(!mpOriginAllowed(origin)||!config.ready||!config.enabled)fail(503,'Las nuevas contrataciones de este entorno todavía no están habilitadas.');
  await requireSeller(origin);
  const email=normalizedPayerEmail(body.email);
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||body.confirm!==true||!validId(body.planId)||!Number.isSafeInteger(body.expectedCents))fail(400,'Confirmá el plan, precio y correo electrónico.');
@@ -208,35 +208,39 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
  const log=db.collection('dsClubMpInvoices'+mpSuffix(origin)).doc(hash(origin+'|'+id));
  const result=await db.runTransaction(async tx=>{
   const m=(await tx.get(ref)).data(),latest=(await tx.get(a)).data(),prior=(await tx.get(log)).data();
-  if(m?.state!=='registered'||m.origin!==origin||m.clubMp?.reference!==sub.external_reference||!latest||latest.id!==invoice.preapproval_id)return {ignored:true};
+  if(!m||m.origin!==origin||!latest||latest.origin!==origin||latest.memberId!==ref.id||latest.id!==invoice.preapproval_id)return {ignored:true};
+  const current=m.state==='registered'&&m.clubMp?.reference===sub.external_reference;
+  if(!mpLive(origin)&&!current)return {ignored:true};
   const approved=payment?validateInvoice(invoice,payment,latest):false;
   const state=payment?.status||invoice.payment?.status||invoice.status||'pending';
-  const paidAt=Date.parse(payment?.date_approved)||Date.now(),period=paidPeriod(invoice.debit_date);
-  const status=approved?'approved':state==='approved'?'review':state;
+  const paidAt=prior?.counted?prior.paidAt:Date.parse(payment?.date_approved)||Date.now(),period=paidPeriod(invoice.debit_date);
+  const refundAmount=payment?Math.max(0,Math.min(latest.priceCents,cents(payment.transaction_amount_refunded||0)||0)):0;
+  const reversed=state==='refunded'||state==='charged_back'||refundAmount>=latest.priceCents;
+  const status=approved?'approved':state==='approved'&&refundAmount>0?'partially_refunded':state==='approved'?'review':state;
   const updated=Date.parse(payment?.date_last_updated||invoice.last_modified)||0;
   if(prior?.updatedAt>updated)return {ignored:true};
   const month=clubDate(paidAt).slice(0,7);
   const metric=db.collection('dsClubMetrics'+mpSuffix(origin)).doc(hash(origin+'|'+month));
   const stats=(await tx.get(metric)).data()||{};
   const firstApproval=approved&&!prior?.counted;
+  const refundedCents=mpLive(origin)&&prior?.counted&&payment?Math.max(prior.refundedCents||0,reversed?latest.priceCents:refundAmount):prior?.refundedCents||0;
+  const refundDelta=refundedCents-(prior?.refundedCents||0);
   const club=m.club,mpState={...m.clubMp,lastPaymentStatus:status,lastPaymentAt:paidAt};
-  let patch={clubMp:mpState};
-  if(approved&&(!club||club.endAt<=period.endAt)&&(!club||club.source===mpSource(origin)||club.endAt<=Date.now())){
+  let patch=current&&(!m.clubMp.lastPaymentAt||m.clubMp.lastPaymentAt<=paidAt)?{clubMp:mpState}:{};
+  if(current&&approved&&(!club||club.endAt<=period.endAt)&&(!club||club.source===mpSource(origin)||club.endAt<=Date.now())){
    patch.club={status:'active',source:mpSource(origin),invoiceId:id,planId:latest.planId,planName:latest.planName,startAt:period.startAt,endAt:period.endAt,benefits:latest.benefits||[],usage:club?.planId===latest.planId?club.usage||{}:{},updatedAt:Date.now()};
    if(m.clubRequest?.planId===latest.planId)patch.clubRequest={...m.clubRequest,status:'fulfilled',closedAt:Date.now()};
   }
   // A reversed payment must not leave the corresponding simulated membership active.
-  if(!approved&&prior?.counted&&club?.source===mpSource(origin)&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
-  tx.update(ref,patch);
+  if(current&&(mpLive(origin)?reversed:!approved)&&prior?.counted&&club?.source===mpSource(origin)&&club.invoiceId===id)patch.club={...club,status:'cancelled',updatedAt:Date.now()};
+  if(Object.keys(patch).length)tx.update(ref,patch);
   const notifications={...(prior?.notifications||{})};
   if(firstApproval)notifications.approved={kind:'payment',key:pid,title:club?.source===mpSource(origin)&&club.invoiceId!==id?'Renovación acreditada':'Pago aprobado',body:money(latest.priceCents/100)+' · '+latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
-  if(['rejected','refunded','charged_back'].includes(status)&&pid&&!notifications[status])notifications[status]={kind:status,key:pid,title:({rejected:'Pago rechazado',refunded:'Pago devuelto',charged_back:'Contracargo'})[status],body:latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
-  tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),simulated:!mpLive(origin),notifications});
+  if(['rejected','refunded','charged_back','partially_refunded'].includes(status)&&pid&&!notifications[status])notifications[status]={kind:status,key:pid,title:({rejected:'Pago rechazado',refunded:'Pago devuelto',charged_back:'Contracargo',partially_refunded:'Devolución parcial'})[status],body:latest.planName+' · '+String(m.name||'Socio').slice(0,100)};
+  tx.set(log,{origin,memberId:ref.id,subscriptionId:latest.id,invoiceId:id,paymentId:pid,status,amountCents:latest.priceCents,paidAt,updatedAt:updated,counted:Boolean(prior?.counted||approved),refundedCents,simulated:!mpLive(origin),notifications});
   const notice=paymentNotice({approved,counted:prior?.counted,paymentId:pid,amountCents:latest.priceCents,planName:latest.planName,memberName:String(m.name||'Socio').slice(0,100),at:Date.now(),simulated:!mpLive(origin)});
-  if(firstApproval){
-   tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+latest.priceCents,payments:(stats.payments||0)+1},{merge:true});
-   tx.set(mpActivityRef(db,origin),{lastPayment:notice},{merge:true});
-  }
+  if(firstApproval||refundDelta)tx.set(metric,{origin,month,incomeCents:(stats.incomeCents||0)+(firstApproval?latest.priceCents:0),payments:(stats.payments||0)+(firstApproval?1:0),refundedCents:(stats.refundedCents||0)+refundDelta},{merge:true});
+  if(firstApproval)tx.set(mpActivityRef(db,origin),{lastPayment:notice},{merge:true});
   return {status,simulated:!mpLive(origin),firstApproval,notice,notification:notifications[status]||null};
  });
  if(!result.ignored)await tryClubWallet({db,origin,ref});
