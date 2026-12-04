@@ -3,7 +3,7 @@ import {clubBenefitType,clubBenefitLabel} from '../shared/club-core.mjs?v=2';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const money=n=>Number(n/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 const date=n=>new Date(n).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
-const mpLabels={creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',failed:'Intento rechazado',review:'Requiere revisión',approved:'Aprobado',rejected:'Rechazado',refunded:'Devuelto'};
+const mpLabels={creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',failed:'Intento rechazado',review:'Requiere revisión',approved:'Aprobado',rejected:'Rechazado',refunded:'Devuelto',partially_refunded:'Devolución parcial',charged_back:'Contracargo'};
 const mpLabel=s=>mpLabels[s]||s;
 const freq={day:'día',week:'semana',month:'mes'};
 export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
@@ -11,7 +11,7 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
  let plans=[],rows=[],requests=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
  const mpTest=location.hostname==='deploy-preview-35--dulce-app.netlify.app',mpLive=location.hostname==='dulce-app.netlify.app',mpAvailable=mpTest||mpLive;
  $('mp-settings').hidden=!mpAvailable;$('mp-test-push').hidden=!mpTest;
- if(mpLive){$('mp-settings').querySelector('h3').textContent='Mercado Pago · Producción';$('mp-settings').querySelector('p').textContent='Cobros reales. Verificá la conexión y el estado de nuevas contrataciones.';for(const pill of root.querySelectorAll('.club-pill'))if(pill.textContent.includes('prueba'))pill.textContent='Producción';}
+ if(mpLive){$('mp-settings').querySelector('h3').textContent='Mercado Pago · Producción';$('mp-settings').querySelector('p').textContent='Cobros reales. Verificá la conexión y el estado de nuevas contrataciones.';$('mp-last-payment').parentElement.querySelector('p.loyal-muted').textContent='Los eventos repetidos no duplican el ingreso. Actividad de producción.';for(const pill of root.querySelectorAll('.club-pill'))if(pill.textContent.includes('prueba'))pill.textContent='Producción';}
  let tab='summary';
  function setTab(t,filter){tab=t;for(const b of root.querySelectorAll('[data-club-tab]'))b.setAttribute('aria-pressed',String(b.dataset.clubTab===t));for(const p of root.querySelectorAll('[data-club-page]'))p.hidden=!p.dataset.clubPage.split(' ').includes(t);$('requests-panel').hidden=t==='subscriptions';if(t==='members'||t==='subscriptions'){$('filter').value=filter||(t==='subscriptions'?'mp':'all');$('member-editor').hidden=true;selected=null;renderMembers();}}
  for(const b of root.querySelectorAll('[data-club-tab]'))b.onclick=()=>b.dataset.clubTab==='settings'&&onIntegrations?onIntegrations():setTab(b.dataset.clubTab);
@@ -74,7 +74,7 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
    ['Débitos autorizados',String(authorized.length),'subscriptions','authorized','Clientes cargados'],
    ['Pendientes / revisión',String(pending.length),'subscriptions','pending','Clientes cargados'],
    ['Pagos registrados',String(d.stats.payments),'finance',null,'Durante el mes'],
-   ['Contribución directa',money(d.stats.incomeCents-d.stats.costCents),'finance',null,'Antes de comisiones e impuestos']
+   ['Contribución directa',money(d.stats.incomeCents-(d.stats.refundedCents||0)-d.stats.costCents),'finance',null,'Antes de comisiones e impuestos']
   ]){const b=el('button');b.type='button';b.append(el('span',label),el('strong',value),el('small',note));b.onclick=()=>setTab(target,filter);out.append(b);}
   const chart=$('distribution');chart.replaceChildren();for(const p of plans){const count=active.filter(m=>m.clubPlanId===p.id).length,row=el('div',undefined,'club-chart-row'),track=el('div',undefined,'club-chart-track'),bar=el('span');bar.style.width=(active.length?count/active.length*100:0)+'%';track.append(bar);row.append(el('span',p.name),track,el('strong',String(count)));chart.append(row);}
   $('overview-note').textContent=next?'Datos de las páginas cargadas. Cargá más clientes en Socios para completar el recuento.':'Datos de los clientes consultados en este entorno.';
@@ -83,7 +83,7 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
   const r=d.mpActivity?.lastReconcile;$('mp-last-reconcile').textContent=r?'Último lote: '+new Date(r.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+r.checked+' consultados · '+r.errors+' errores':'Sin ejecución de conciliación de respaldo.';
  }
  function renderStats(d){
-  const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros del mes',money(d.stats.incomeCents)],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
+  const out=$('stats');out.replaceChildren();for(const [name,value] of [['Cobros brutos del mes',money(d.stats.incomeCents)],['Devoluciones y contracargos',money(d.stats.refundedCents||0)],['Cobros netos de devoluciones',money(d.stats.incomeCents-(d.stats.refundedCents||0))],['Costo de consumos',money(d.stats.costCents)],['Contribución directa',money(d.stats.incomeCents-(d.stats.refundedCents||0)-d.stats.costCents)],['Beneficios entregados',String(d.stats.uses)]]){const c=el('div');c.append(el('strong',value),el('span',name));out.append(c);}
   $('month').textContent='Mes '+d.month+' · Sólo movimientos del Club. No incluye costos fijos ni impuestos.';
  }
  async function load(append=false){
@@ -177,6 +177,6 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
  });
  $('member-cancel').onclick=()=>run($('member-cancel'),async()=>{if(!selected||!confirm('¿Cancelar el acceso a beneficios desde ahora? No reintegra el importe pagado.'))return;await updateSelected(await api('club-cancel',{id:selected.id,confirm:true}));status('Membresía cancelada.');});
  $('close-member').onclick=()=>{$('member-editor').hidden=true;selected=null;paymentAttempt=null;};
- $('member-history').onclick=()=>run($('member-history'),async()=>{if(!selected)return;const out=$('ledger');out.replaceChildren();const d=await api('club-history',{id:selected.id});for(const v of d.items)out.append(el('p',new Date(v.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+(v.type==='mp-payment'?'Mercado Pago · '+money(v.amountCents)+' · '+mpLabel(v.status)+' · ID '+v.paymentId:v.type==='payment'?'Cobro '+money(v.amountCents)+' · '+v.method:v.label+' · Costo '+money(v.costCents))));if(!d.items.length)out.append(el('p','Sin movimientos.'));if(d.limited)out.append(el('small','Consulta limitada a 100 registros.'));});
+ $('member-history').onclick=()=>run($('member-history'),async()=>{if(!selected)return;const out=$('ledger');out.replaceChildren();const d=await api('club-history',{id:selected.id});for(const v of d.items)out.append(el('p',new Date(v.at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · '+(v.type==='mp-payment'?'Mercado Pago · '+money(v.amountCents)+' · '+mpLabel(v.status)+(v.refundedCents?' · Devuelto '+money(v.refundedCents):'')+' · ID '+v.paymentId:v.type==='payment'?'Cobro '+money(v.amountCents)+' · '+v.method:v.label+' · Costo '+money(v.costCents))));if(!d.items.length)out.append(el('p','Sin movimientos.'));if(d.limited)out.append(el('small','Consulta limitada a 100 registros.'));});
  return {load:()=>load().catch(e=>status(e.message))};
 }
