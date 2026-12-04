@@ -6,15 +6,15 @@ const date=n=>new Date(n).toLocaleDateString('es-AR',{timeZone:'America/Argentin
 const mpLabels={creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',failed:'Intento rechazado',review:'Requiere revisión',approved:'Aprobado',rejected:'Rechazado',refunded:'Devuelto'};
 const mpLabel=s=>mpLabels[s]||s;
 const freq={day:'día',week:'semana',month:'mes'};
-export function setupClub(api,root){
- const $=id=>root.querySelector('[data-club="'+id+'"]');
+export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
+ const $=id=>root.querySelector('[data-club="'+id+'"]')||integrationRoot?.querySelector('[data-club="'+id+'"]');
  let plans=[],rows=[],requests=[],next=null,loading=false,selected=null,editing=null,paymentAttempt=null;
  const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);
  $('mp-settings').hidden=!mpTest;
  let tab='summary';
  function setTab(t,filter){tab=t;for(const b of root.querySelectorAll('[data-club-tab]'))b.setAttribute('aria-pressed',String(b.dataset.clubTab===t));for(const p of root.querySelectorAll('[data-club-page]'))p.hidden=!p.dataset.clubPage.split(' ').includes(t);$('requests-panel').hidden=t==='subscriptions';if(t==='members'||t==='subscriptions'){$('filter').value=filter||(t==='subscriptions'?'mp':'all');$('member-editor').hidden=true;selected=null;renderMembers();}}
- for(const b of root.querySelectorAll('[data-club-tab]'))b.onclick=()=>setTab(b.dataset.clubTab);
- $('goto-settings').onclick=()=>setTab('settings');
+ for(const b of root.querySelectorAll('[data-club-tab]'))b.onclick=()=>b.dataset.clubTab==='settings'&&onIntegrations?onIntegrations():setTab(b.dataset.clubTab);
+ $('goto-settings').onclick=()=>onIntegrations?onIntegrations():setTab('settings');
  const status=t=>{$('status').textContent=t;};
  const run=async(btn,fn)=>{if(btn.disabled)return;btn.disabled=true;try{await fn();}catch(e){status(e.message);}finally{btn.disabled=false;}};
  function option(value,label){const o=el('option',label);o.value=value;return o;}
