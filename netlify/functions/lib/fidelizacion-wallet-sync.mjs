@@ -9,7 +9,7 @@ const refFor=(db,origin,prod)=>db.collection('dsLoyaltyWalletSync'+(prod?'Live':
 export function walletProgramSignature(raw){return hash(JSON.stringify({version:3,program:programSettings(raw),appleLocations:raw?.appleLocations||[]}));}
 export function walletSyncState(raw,job){
  const signature=walletProgramSignature(raw),active=['queued','running','paused'].includes(job?.state);
- const synced=job?.lastSuccessSignature===signature;
+ const synced=job?.lastSuccessSignature===signature&&!(job.signature===signature&&(active||job.pending>0));
  return {signature,needsSync:!synced,active,changedDuringRun:active&&job.signature!==signature,lastSuccessAt:job?.lastSuccessAt||null,lastSuccessGoal:job?.lastSuccessGoal??null,goal:programSettings(raw).goal,canRetry:job?.state==='completed'&&job.signature===signature&&job.pending>0&&Array.isArray(job.failedIds)&&job.failedIds.length===job.pending};
 }
 export function googleSyncError(e){
@@ -37,7 +37,7 @@ export async function walletSyncAction({db,origin,prod,uid,body}){
  if(!googleClass(prod)&&!appleStatus(origin).ready)throw fail(409,'No hay Wallet habilitada.');
  return db.runTransaction(async tx=>{
   const old=(await tx.get(ref)).data(),raw=(await tx.get(cfg)).data(),now=Date.now(),signature=walletProgramSignature(raw);
-  if(old&&['queued','running','paused'].includes(old.state))return {job:old};
+  if(old&&['queued','running','paused'].includes(old.state)&&(old.signature===signature||(old.leaseUntil||0)>now))return {job:old};
   const retry=body.retry===true;
   if(retry&&!walletSyncState(raw,old).canRetry)throw fail(409,'La configuración cambió o no hay errores identificados. Iniciá una actualización general.');
   const job={id:randomUUID(),origin,uid,state:'queued',signature,programGoal:programSettings(raw).goal,cursor:'',retryIds:retry?old.failedIds:[],retryOffset:0,failedIds:[],lastSuccessSignature:old?.lastSuccessSignature||'',lastSuccessAt:old?.lastSuccessAt||null,lastSuccessGoal:old?.lastSuccessGoal??null,scanned:0,total:0,processed:0,googleUpdated:0,appleUpdated:0,pending:0,skipped:0,errors:[],createdAt:now,updatedAt:now,leaseUntil:0,lease:''};
