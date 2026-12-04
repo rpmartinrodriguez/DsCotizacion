@@ -11,9 +11,16 @@ export function cleanWalletObject(current,values){
  const {accountId,barcode,rotatingBarcode,hasUsers,hasLinkedDevice,classReference,version,notifyPreference,kind,...keep}=current;
  return {...keep,...values};
 }
-export function walletBrandTitle(production){
- if(production)return {programName:'Tarjeta de fidelización'};
- return {programName:'DulceSall',issuerName:'Dulce Sall · Fidelización',localizedProgramName:{defaultValue:{language:'es-AR',value:'DulceSall'}},localizedIssuerName:{defaultValue:{language:'es-AR',value:'Dulce Sall · Fidelización'}}};
+export function walletBrandTitle(before={}){
+ const localized=(value,existing)=>{
+  const languages=new Set(['es','es-AR','es-419','es-ES','en','en-US',...(existing?.translatedValues||[]).map(t=>t.language).filter(Boolean)]);
+  languages.delete('es-AR');
+  return {defaultValue:{language:'es-AR',value},translatedValues:[...languages].map(language=>({language,value}))};
+ };
+ return {programName:'DulceSall',issuerName:'Fidelización',localizedProgramName:localized('DulceSall',before.localizedProgramName),localizedIssuerName:localized('Fidelización',before.localizedIssuerName)};
+}
+export function walletTitleMatches(c){
+ return c?.programName==='DulceSall'&&c?.issuerName==='Fidelización'&&[[c.localizedProgramName,'DulceSall'],[c.localizedIssuerName,'Fidelización']].every(([s,v])=>s?.defaultValue?.value===v&&(s.translatedValues||[]).every(t=>t.value===v));
 }
 function cardTemplate(){
  const row=path=>({oneItem:{item:{firstValue:{fields:[{fieldPath:path}]}}}});
@@ -50,7 +57,7 @@ export async function googleWallet(production){
   return r.json();
  }
  const classPath='/loyaltyClass/'+encodeURIComponent(classId);
- const summary=c=>({classId:c.id,programName:c.programName,reviewStatus:c.reviewStatus,issuerName:c.issuerName,background:c.hexBackgroundColor||''});
+ const summary=c=>({classId:c.id,programName:c.programName,reviewStatus:c.reviewStatus,issuerName:c.issuerName,background:c.hexBackgroundColor||'',titleConfirmed:walletTitleMatches(c),localizedTitles:[c.localizedProgramName?.defaultValue,...(c.localizedProgramName?.translatedValues||[])].filter(Boolean).map(({language,value})=>({language,value}))});
  async function inspectClass(){try{return {exists:true,...summary(await request(classPath))};}catch(e){if(e.status===404)return {exists:false,classId};throw e;}}
  const objectId=card=>classId.split('.')[0]+'.ds_'+(production?'live_':'test_')+card;
  const values=(member,p=defaults)=>{
@@ -105,7 +112,7 @@ export async function googleWallet(production){
    if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const existing=await inspectClass();
    if(existing.exists)return {...existing,created:false};
-   const data={id:classId,issuerName:'Dulce Sall',...walletBrandTitle(production),programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW'};
+   const data={id:classId,issuerName:'Dulce Sall',...walletBrandTitle(),programLogo:{sourceUri:{uri:'https://dulce-app.netlify.app/assets/logo.png'},contentDescription:{defaultValue:{language:'es-AR',value:'Logo original de Dulce Sall'}}},hexBackgroundColor:'#FF96C5',countryCode:'AR',accountNameLabel:'Cliente',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW'};
    try{return {exists:true,created:true,...summary(await request('/loyaltyClass','POST',data,{locationDiagnostic:true}))};}
    catch(e){if(e.walletHttp===409)return {...await inspectClass(),created:false};throw e;}
   },
@@ -113,11 +120,11 @@ export async function googleWallet(production){
    const authorized=production?'3388000000023253659.dulcesall_fidelizacion':'3388000000023253659.dulcesall_fidelizacion_test';
    if(classId!==authorized)throw fail('El identificador de clase no corresponde al entorno autorizado.',403);
    const before=await request(classPath);
-   const style={...walletBrandTitle(production),hexBackgroundColor:'#FF96C5',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
+   const style={...walletBrandTitle(before),hexBackgroundColor:'#FF96C5',classTemplateInfo:cardTemplate(),reviewStatus:'UNDER_REVIEW',...(Array.isArray(before.merchantLocations)?{merchantLocations:before.merchantLocations}:{})};
    const applied=await request(classPath,'PATCH',style,{locationDiagnostic:true});
    const confirmed=await request(classPath);
    const noticeVisible=confirmed.classTemplateInfo?.cardTemplateOverride?.cardRowTemplateInfos?.some(r=>r.oneItem?.item?.firstValue?.fields?.some(f=>f.fieldPath==="object.textModulesData['ds_latest_notice']"))===true;
-   return {exists:true,...summary(confirmed),titleConfirmed:confirmed.programName===style.programName&&(production||confirmed.localizedProgramName?.defaultValue?.value==='DulceSall'),noticeVisible,locationsPreserved:sameLocations(before.merchantLocations||[],confirmed.merchantLocations||[]),locationCount:(confirmed.merchantLocations||[]).length};
+   return {exists:true,...summary(confirmed),titleConfirmed:walletTitleMatches(confirmed),noticeVisible,locationsPreserved:sameLocations(before.merchantLocations||[],confirmed.merchantLocations||[]),locationCount:(confirmed.merchantLocations||[]).length};
   },
   async issue(member,origin,program){
    const id=objectId(member.card);
@@ -132,7 +139,7 @@ export async function googleWallet(production){
   },
   async expire(card){try{const current=await request(path(card));if(current.classId!==classId)throw fail('Clase de tarjeta incorrecta.',403);await request(path(card),'PATCH',{state:'EXPIRED',heroImage:{sourceUri:{uri:(production?'https://dulce-app.netlify.app':'https://deploy-preview-28--dulce-app.netlify.app')+'/.netlify/functions/loyalty-stamps-image?goal=1&filled=0&v=1'},contentDescription:{defaultValue:{language:'es-AR',value:'Tarjeta vencida'}}},accountName:'Tarjeta dada de baja',loyaltyPoints:{label:'Sellos',balance:{string:'0'}},textModulesData:[],messages:[]});}catch(e){if(e.status!==404)throw e;}},
   update:updateWithoutBarcode,
-  status:async card=>{try{const o=await request(path(card));return {issued:true,saved:o.hasUsers===true,visibleCode:visibleCode(o),objectLocations:(o.merchantLocations||[]).length};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
+  status:async card=>{try{const o=await request(path(card));if(o.classId!==classId)throw fail('El pase pertenece a otra clase de Google Wallet.',403);const c=await request(classPath);return {issued:true,saved:o.hasUsers===true,visibleCode:visibleCode(o),objectLocations:(o.merchantLocations||[]).length,classId:o.classId,programName:c.programName,issuerName:c.issuerName,titleConfirmed:walletTitleMatches(c),localizedTitles:summary(c).localizedTitles,stampDesignVersion:new URL(o.heroImage?.sourceUri?.uri||'https://invalid.example').searchParams.get('v')||'anterior'};}catch(e){if(e.status===404)return {issued:false,saved:false};throw e;}},
   async notify(card,title,body,id,at){
    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
    const header='Dulce Sall · '+title;
