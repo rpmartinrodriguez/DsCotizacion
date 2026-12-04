@@ -6,7 +6,7 @@ import {programSettings,programRef} from './fidelizacion-program.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const refFor=(db,origin,prod)=>db.collection('dsLoyaltyWalletSync'+(prod?'Live':'Test')).doc(hash(origin));
 // Version bump when the rendering or configuration of an existing pass changes.
-export function walletProgramSignature(raw){return hash(JSON.stringify({version:3,program:programSettings(raw),appleLocations:raw?.appleLocations||[]}));}
+export function walletProgramSignature(raw){return hash(JSON.stringify({version:3,program:programSettings(raw),appleLocations:raw?.appleLocations||[],designRevision:raw?.walletDesignRevision||0}));}
 export function walletSyncState(raw,job){
  const signature=walletProgramSignature(raw),active=['queued','running','paused'].includes(job?.state);
  const synced=job?.lastSuccessSignature===signature&&!(job.signature===signature&&(active||job.pending>0));
