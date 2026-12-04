@@ -4,7 +4,7 @@ import {hash} from './push-admin.mjs';
 import {requireTestSeller,syncMemberPayments,mpActivityRef} from './club-mp.mjs';
 export const testOrigin='https://deploy-preview-35--dulce-app.netlify.app';
 export function eligibleMember(m,origin){
- return m?.origin===origin&&m.state==='registered'&&(['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status)||(canSyncClubWallet(m,origin)&&Boolean(m.club||m.clubWalletSync)&&clubWalletStatus(m).status==='pending'));
+ return m?.origin===origin&&m.state==='registered'&&(['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status)||(canSyncClubWallet(m,origin)&&clubWalletStatus(m).status==='pending'));
 }
 export async function runClubReconciliation({db,origin}){
  if(origin!==testOrigin||process.env.CONTEXT==='production')throw Object.assign(Error('Conciliación disponible solo en la prueba 35.'),{status:403});
