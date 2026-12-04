@@ -3,7 +3,7 @@ export function clubWalletInfo(member,at=Date.now()){
  const view=clubView(member,at);
  if(view?.status!=='active')return null;
  const end=new Date(view.endAt).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'});
- const cancelled=member.club?.source==='mp-test'&&member.clubMp?.planId===member.club.planId&&member.clubMp?.status==='cancelled';
+ const cancelled=['mp-test','mp-live'].includes(member.club?.source)&&member.clubMp?.planId===member.club.planId&&member.clubMp?.status==='cancelled';
  const summary=view.name+' · '+(cancelled?'Renovación cancelada · ':'Membresía activa · ')+'Vigente hasta '+end;
  return {summary,benefits:view.benefits.map(clubBenefitLabel).join('\n').slice(0,500)};
 }
