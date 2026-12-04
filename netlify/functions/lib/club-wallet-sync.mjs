@@ -10,7 +10,7 @@ export function canSyncClubWallet(m,origin){
 export function clubWalletStatus(m,at=Date.now()){
  if(!m?.googleIssued&&!m?.googleSaved)return {status:'not-issued'};
  const s=m.clubWalletSync;
- if(!s||s.signature!==clubWalletSignature(m,at))return {status:'pending',at:s?.at||null};
+ if(!s||s.version!==2||s.signature!==clubWalletSignature(m,at))return {status:'pending',at:s?.at||null};
  return {status:s.status,at:s.at||null};
 }
 export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p)=>{const w=await googleWallet(false);await w.update(m,p);}}){
@@ -21,9 +21,8 @@ export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p
   if(!canSyncClubWallet(m,origin))return {status:'not-issued'};
   const signature=clubWalletSignature(m,now),old=m.clubWalletSync||{};
   if(old.leaseUntil>now)return {status:'pending'};
-  if(!force&&old.status==='updated'&&old.signature===signature)return {status:'updated',unchanged:true};
-  if(!force&&!m.club&&!old.signature)return {status:'not-needed'};
-  tx.update(ref,{clubWalletSync:{signature,status:'pending',at:now,lease,leaseUntil:now+90000}});
+  if(!force&&old.version===2&&old.status==='updated'&&old.signature===signature)return {status:'updated',unchanged:true};
+  tx.update(ref,{clubWalletSync:{version:2,signature,status:'pending',at:now,lease,leaseUntil:now+90000}});
   return {status:'claimed',signature};
  });
  if(claim.status!=='claimed')return claim;
@@ -39,7 +38,7 @@ export async function syncClubWallet({db,ref,origin,force=false,update=async(m,p
   const m=(await tx.get(ref)).data();
   if(!canSyncClubWallet(m,origin)||m.clubWalletSync?.lease!==lease)return {status:'pending'};
   if(clubWalletSignature(m)!==claim.signature)status='pending';
-  tx.update(ref,{clubWalletSync:{signature:claim.signature,status,at:Date.now(),leaseUntil:0}});
+  tx.update(ref,{clubWalletSync:{version:2,signature:claim.signature,status,at:Date.now(),leaseUntil:0}});
   return {status};
  });
 }
