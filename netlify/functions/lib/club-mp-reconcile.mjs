@@ -1,15 +1,15 @@
 import {canSyncClubWallet,tryClubWallet,clubWalletStatus} from './club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
 import {hash} from './push-admin.mjs';
-import {requireTestSeller,syncMemberPayments,mpActivityRef} from './club-mp.mjs';
+import {requireSeller,mpOriginAllowed,mpSuffix,mpLive,syncMemberPayments,mpActivityRef} from './club-mp.mjs';
 export const testOrigin='https://deploy-preview-35--dulce-app.netlify.app';
 export function eligibleMember(m,origin){
  return m?.origin===origin&&m.state==='registered'&&(['pending','authorized','paused','cancelled','creating'].includes(m.clubMp?.status)||(canSyncClubWallet(m,origin)&&clubWalletStatus(m).status==='pending'));
 }
 export async function runClubReconciliation({db,origin}){
- if(origin!==testOrigin||process.env.CONTEXT==='production')throw Object.assign(Error('Conciliación disponible solo en la prueba 35.'),{status:403});
- await requireTestSeller();
- const stateRef=db.collection('dsClubMpReconcileTest').doc(hash(origin)),lease=randomUUID(),now=Date.now();
+ if(!mpOriginAllowed(origin))throw Object.assign(Error('Entorno de conciliación no autorizado.'),{status:403});
+ await requireSeller(origin);
+ const stateRef=db.collection('dsClubMpReconcile'+mpSuffix(origin)).doc(hash(origin)),lease=randomUUID(),now=Date.now();
  const claim=await db.runTransaction(async tx=>{
   const old=(await tx.get(stateRef)).data()||{};
   if(old.leaseUntil>now)return null;
@@ -19,7 +19,7 @@ export async function runClubReconciliation({db,origin}){
  if(!claim)return {busy:true,message:'Ya hay una conciliación en curso.'};
  let cursor=claim.cursor,scanned=0,checked=0,approved=0,errors=0,complete=false;
  try{
-  let q=db.collection('dsLoyaltyMembersTest').where('origin','==',origin).orderBy('__name__').limit(15);
+  let q=db.collection('dsLoyaltyMembers'+mpSuffix(origin)).where('origin','==',origin).orderBy('__name__').limit(15);
   if(cursor)q=q.startAfter(cursor);
   const page=await q.get();
   for(const d of page.docs){
@@ -32,7 +32,7 @@ export async function runClubReconciliation({db,origin}){
   }
   complete=scanned===page.docs.length&&page.size<15;
   if(complete)cursor=null;
-  return {checked,approved,errors,scanned,complete,message:'Conciliación de prueba: '+checked+' clientes consultados, '+approved+' pagos aprobados verificados, '+errors+' errores.'+(complete?' Recorrido finalizado.':' Hay más registros; ejecutá otro lote.')};
+  return {checked,approved,errors,scanned,complete,message:(mpLive(origin)?'Conciliación productiva: ':'Conciliación de prueba: ')+checked+' clientes consultados, '+approved+' pagos aprobados verificados, '+errors+' errores.'+(complete?' Recorrido finalizado.':' Hay más registros; ejecutá otro lote.')};
  }finally{
   await db.runTransaction(async tx=>{
    const old=(await tx.get(stateRef)).data();
