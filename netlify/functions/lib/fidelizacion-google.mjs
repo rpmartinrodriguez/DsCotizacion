@@ -82,7 +82,13 @@ export async function googleWallet(production){
   if(visibleCode(result)){
    const checked=await request(resource);
    if(visibleCode(checked))throw fail('Google actualizó el pase pero conserva el código anterior. No se creó una tarjeta nueva.');
-   return checked;
+   result=checked;
+  }
+  if(fields.appLinkData){
+   const expected=fields.appLinkData.webAppLinkInfo.appTarget.targetUri.uri;
+   const uri=o=>o?.appLinkData?.webAppLinkInfo?.appTarget?.targetUri?.uri;
+   if(uri(result)!==expected)result=await request(resource);
+   if(uri(result)!==expected)throw fail('Google no confirmó el enlace del Club en la tarjeta. Podés reintentar.');
   }
   return result;
  }
