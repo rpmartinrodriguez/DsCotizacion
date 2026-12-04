@@ -1,3 +1,4 @@
+import {isWalletPortalToken,resolveWalletPortalRef} from './lib/club-wallet-portal.mjs';
 import {tryClubWallet} from './lib/club-wallet-sync.mjs';
 import {randomUUID} from 'node:crypto';
 import {runClubReconciliation} from './lib/club-mp-reconcile.mjs';
@@ -41,8 +42,11 @@ export default async function(request){
    if(body.action==='admin-sync-wallet'){const m=(await ref.get()).data();if(m?.origin!==origin||m.state!=='registered')return json(404,{ok:false,message:'Cliente no encontrado.'});return json(200,{ok:true,...await tryClubWallet({db,ref,origin,force:true})});}
    return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
   }
-  if(typeof body.token!=='string'||!(/^[a-f0-9]{64}$/.test(body.token)))return json(403,{ok:false,message:'Tarjeta inválida.'});
-  const ref=db.collection('dsLoyaltyMembersTest').doc(hash(body.token)),m=(await ref.get()).data();
+  const walletPortal=isWalletPortalToken(body.token);
+  if(typeof body.token!=='string'||(!walletPortal&&!(/^[a-f0-9]{64}$/.test(body.token))))return json(403,{ok:false,message:'Tarjeta inválida.'});
+  const ref=walletPortal?await resolveWalletPortalRef({db,origin,token:body.token}):db.collection('dsLoyaltyMembersTest').doc(hash(body.token));
+  if(!ref)return json(403,{ok:false,message:'Tarjeta inválida.'});
+  const m=(await ref.get()).data();
   if(m?.origin!==origin||m.state!=='registered')return json(403,{ok:false,message:'Tarjeta inválida.'});
   if(body.action==='status'){
    let configured=false;try{await requireTestSeller();configured=true;}catch{}
