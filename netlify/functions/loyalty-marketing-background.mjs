@@ -3,7 +3,7 @@ import {processDue} from './lib/fidelizacion-marketing.mjs';
 export default async function(request){
  try{
   const origin=new URL(request.url).origin,prod=origin===productionOrigin;
-  if(request.method!=='POST'||request.headers.get('origin')!==origin||(!prod&&origin!=='https://deploy-preview-28--dulce-app.netlify.app'))return;
+  if(request.method!=='POST'||request.headers.get('origin')!==origin||(!prod&&!['https://deploy-preview-28--dulce-app.netlify.app','https://deploy-preview-35--dulce-app.netlify.app'].includes(origin)))return;
   const svc=admin(),{profile}=await authorize({headers:{authorization:request.headers.get('authorization')||''}},svc);
   if(profile?.rol!=='master')return;
   if(prod&&process.env.DS_MARKETING_ENABLED!=='1')return;
