@@ -5,7 +5,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';
 const auth=getAuth(initializeApp(firebaseConfig)), $=id=>document.getElementById('loyal-'+id);
-let appleReady=false,walletBulkPoll=null,walletBulkRequest=0,walletBulkStarting=false;
+let appleReady=false,walletBulkPoll=null,walletBulkRequest=0,walletBulkStarting=false,walletBulkUiError='';
 let qrData=null,rows=[],next=null,invite='',selected=null,ready=false,detail=null;
 let program={goal:10,reward:'',mode:'purchase',minimum:0,perAmount:1000,birthdays:true,promotions:true,rewardPercent:0,rewardCategories:''},tab='summary',qrLoaded=false;
 const status=t=>{$('status').textContent=t;};
@@ -244,40 +244,48 @@ async function saveMarketing(immediate=false){
 $('marketing-create').onclick=()=>saveMarketing(false);
 
 async function startWalletWorker(){
- const user=auth.currentUser;if(!user)throw Error('Sesión vencida.');
- const r=await fetch('/.netlify/functions/loyalty-wallet-sync-background',{method:'POST',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},body:'{}'});
- if(!r.ok)throw Error('No se pudo iniciar el proceso. Usá Continuar pendientes.');
+ let previous=null;
+ for(;;){
+  const d=await api('wallet-bulk-step',{confirm:true}),job=d.job;
+  await loadBulkWallet(d);
+  if(!job||!['queued','running','paused'].includes(job.state))return;
+  if(job.workerError)throw Error(job.workerError);
+  const progress=JSON.stringify([job.id,job.cursor,job.retryOffset,job.processed,job.scanned]);
+  if(job.state==='running'||progress===previous)throw Error('Hay un lote en ejecución o sin respuesta. Consultá el progreso y continuá cuando se libere.');
+  previous=progress;
+  await new Promise(resolve=>setTimeout(resolve,150));
+ }
 }
-async function loadBulkWallet(){
+async function loadBulkWallet(snapshot){
  if(!auth.currentUser)return;
- const seq=++walletBulkRequest;clearTimeout(walletBulkPoll);const d=await api('wallet-bulk-status');if(seq!==walletBulkRequest)return;const job=d.job,out=$('wallet-bulk-status'),counts=$('wallet-bulk-counts'),err=$('wallet-bulk-errors'),resume=$('wallet-bulk-resume'),start=$('wallet-bulk-start');
+ const seq=++walletBulkRequest;clearTimeout(walletBulkPoll);const d=snapshot||await api('wallet-bulk-status');if(seq!==walletBulkRequest)return;const job=d.job,out=$('wallet-bulk-status'),counts=$('wallet-bulk-counts'),err=$('wallet-bulk-errors'),resume=$('wallet-bulk-resume'),start=$('wallet-bulk-start');
  const sync=d.sync||{},retry=$('wallet-bulk-retry');
  const change=$('wallet-change-state'),summary=$('sync-summary-text');
- const msg=sync.changedDuringRun?'La configuración cambió durante una actualización. Los valores nuevos requieren otra sincronización.':sync.active?'Actualización de tarjetas en curso.':sync.needsSync?(sync.lastSuccessGoal!==null&&sync.lastSuccessGoal!==undefined&&sync.lastSuccessGoal!==sync.goal?'Objetivo modificado de '+sync.lastSuccessGoal+' a '+sync.goal+' sellos. Tarjetas pendientes de actualización.':'Hay cambios pendientes o todavía no se verificó una actualización general.'):'Configuración sincronizada en la última actualización general.';
+ const msg=sync.changedDuringRun?'La configuración cambió durante una actualización. Los valores nuevos requieren otra sincronización.':sync.active?(walletBulkStarting?'Actualizando tarjetas por lotes.':'Proceso pendiente de continuación.'):sync.needsSync?(sync.lastSuccessGoal!==null&&sync.lastSuccessGoal!==undefined&&sync.lastSuccessGoal!==sync.goal?'Objetivo modificado de '+sync.lastSuccessGoal+' a '+sync.goal+' sellos. Tarjetas pendientes de actualización.':'Hay cambios pendientes o todavía no se verificó una actualización general.'):'Configuración sincronizada en la última actualización general.';
  change.textContent=summary.textContent=msg;change.dataset.state=sync.active?'running':sync.needsSync?'pending':'ok';$('sync-summary').dataset.state=change.dataset.state;
  $('wallet-last-sync').textContent=sync.lastSuccessAt?'Última actualización general completa: '+new Date(sync.lastSuccessAt).toLocaleString('es-AR'):'Todavía no hay una actualización general verificada con esta versión.';
  retry.hidden=!sync.canRetry;retry.disabled=walletBulkStarting;start.textContent=sync.needsSync?'Actualizar todas las tarjetas':'Forzar actualización general';
  if(!job){out.textContent='Sin procesos registrados.';counts.hidden=true;err.hidden=true;resume.hidden=true;start.disabled=walletBulkStarting;return;}
  const active=['queued','running','paused'].includes(job.state),canResume=active&&(!job.leaseUntil||job.leaseUntil<=Date.now());
- start.disabled=walletBulkStarting||(active&&!(sync.changedDuringRun&&canResume));resume.hidden=!canResume||sync.changedDuringRun;counts.hidden=false;counts.replaceChildren();
+ start.disabled=walletBulkStarting||(active&&!(sync.changedDuringRun&&canResume));resume.hidden=!canResume||sync.changedDuringRun||walletBulkStarting;counts.hidden=false;counts.replaceChildren();
  const labels={queued:'En cola',running:'Procesando',paused:'Pausada',completed:'Finalizada',superseded:'Configuración modificada'};
- out.textContent=(labels[job.state]||job.state)+' · '+job.processed+' clientes revisados'+(job.workerError?' · '+job.workerError:'')+(job.state==='completed'&&job.pending?' · Revisá los errores y repetí después de resolverlos.':'');
+ out.textContent=(walletBulkStarting&&active?'Actualizando':labels[job.state]||job.state)+' · '+job.processed+' clientes revisados'+(job.workerError?' · '+job.workerError:'')+(job.state==='completed'&&job.pending?' · Revisá los errores y repetí después de resolverlos.':'')+(walletBulkUiError?' · '+walletBulkUiError:'');
  for(const [label,value] of [['Clientes revisados',job.processed],['Google actualizado',job.googleUpdated],['Apple aceptado',job.appleUpdated],['Sin pase emitido',job.skipped],['Con pendientes',job.pending]]){const box=node('div','');box.append(node('strong',String(value||0)),node('span',label));counts.append(box);}
  err.hidden=!job.errors?.length;$('wallet-bulk-error-list').replaceChildren();for(const e of job.errors||[]){$('wallet-bulk-error-list').append(node('p',e.name+' · '+e.detail));}
  if(job.pending>(job.errors||[]).length)$('wallet-bulk-error-list').append(node('small','Se muestran los primeros 30 errores.'));
- if(active&&['summary','settings'].includes(tab))walletBulkPoll=setTimeout(()=>loadBulkWallet().catch(showBulkError),3500);
+ if(active&&!walletBulkStarting&&['summary','settings','wallet'].includes(tab))walletBulkPoll=setTimeout(()=>loadBulkWallet().catch(showBulkError),3500);
 }
-function showBulkError(e){$('wallet-bulk-status').textContent=e.message;$('sync-summary-text').textContent='No se pudo consultar el estado de las tarjetas.';}
+function showBulkError(e){walletBulkUiError=e.message;$('wallet-bulk-status').textContent=e.message;$('sync-summary-text').textContent='No se pudo consultar el estado de las tarjetas.';}
 async function beginBulk(retry=false){
  if(walletBulkStarting)return;
- if(tab==='settings'&&JSON.stringify(readProgram())!==JSON.stringify(program)){$('program-status').textContent='Guardá los cambios del programa antes de actualizar las tarjetas.';return;}
+ if(JSON.stringify(readProgram())!==JSON.stringify(program)){$('program-status').textContent='Guardá los cambios del programa antes de actualizar las tarjetas.';return;}
  if(!confirm(retry?'¿Reintentar únicamente las tarjetas pendientes?':'¿Actualizar todas las tarjetas emitidas con los ajustes guardados? No se enviarán promociones.'))return;
- walletBulkStarting=true;$('wallet-bulk-start').disabled=true;$('wallet-bulk-retry').disabled=true;
+ walletBulkStarting=true;walletBulkUiError='';$('wallet-bulk-status').textContent='Iniciando actualización por lotes…';$('wallet-bulk-start').disabled=true;$('wallet-bulk-retry').disabled=true;
  try{await api('wallet-bulk-start',{confirm:true,retry});await startWalletWorker();}catch(e){showBulkError(e);}finally{walletBulkStarting=false;try{await loadBulkWallet();}catch(e){showBulkError(e);}}
 }
 $('wallet-bulk-start').onclick=()=>beginBulk(false);
 $('wallet-bulk-retry').onclick=()=>beginBulk(true);
-$('wallet-bulk-resume').onclick=()=>run($('wallet-bulk-resume'),async()=>{await startWalletWorker();await loadBulkWallet();});
+$('wallet-bulk-resume').onclick=async()=>{if(walletBulkStarting)return;walletBulkStarting=true;walletBulkUiError='';$('wallet-bulk-resume').hidden=true;try{await startWalletWorker();}catch(e){showBulkError(e);}finally{walletBulkStarting=false;await loadBulkWallet().catch(showBulkError);}};
 $('wallet-bulk-refresh').onclick=()=>run($('wallet-bulk-refresh'),loadBulkWallet);
 
 $('reset-test').onclick=()=>run($('reset-test'),async()=>{
