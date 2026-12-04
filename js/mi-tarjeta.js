@@ -1,7 +1,7 @@
 const $=id=>document.getElementById('p-'+id);
 const validPortalToken=t=>/^[a-f0-9]{64}$/.test(t||'')||/^w\.DS-[A-F0-9]{24}\.[a-f0-9]{64}$/.test(t||'');
 let token=location.hash.slice(1);const mpTest=/^[a-z0-9-]+--dulce-app\.netlify\.app$/.test(location.hostname);if(mpTest&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(validPortalToken(saved)){token=saved;history.replaceState(null,'',location.pathname+(token.startsWith('w.')?'?club=1':'')+'#'+token);}}catch{}}const publicEntry=!token,walletEntry=token.startsWith('w.');
-const selectedPlan=new URLSearchParams(location.search).get('plan');let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='',mpSubmitting=false;
+const params=new URLSearchParams(location.search);const selectedPlan=params.get('plan');const catalogEntry=params.get('club')==='1'&&!selectedPlan;let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='',mpSubmitting=false;
 if(mpTest){$('test-banner').hidden=false;$('back-web').hidden=true;if(selectedPlan)$('register-submit').textContent='Continuar a la contratación';}
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
@@ -43,26 +43,26 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('card'
 if(publicEntry&&new URLSearchParams(location.search).has('club')){status('No se encontró el acceso personal. Volvé a abrir el enlace desde tu tarjeta de Google Wallet.');}else if(publicEntry){$('register').hidden=false;status(selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(validPortalToken(token))load().catch(error);else status('Enlace privado inválido.');
 
 function renderCatalog(){
- const panel=$('club-catalog');panel.hidden=!mpTest||!registeredCard;if(panel.hidden)return;
+ const panel=$('club-catalog');panel.hidden=!mpTest||!registeredCard;if(panel.hidden)return;document.body.classList.toggle('club-catalog-entry',catalogEntry&&!activeClub);
  $('catalog-title').textContent=activeClub?'Tu membresía Club Dulce Sall':'Descubrí el Club Dulce Sall';
  $('catalog-intro').textContent=activeClub?'Consultá tu vigencia y gestioná la renovación desde esta misma página.':'Elegí un plan y conservá tu tarjeta y todos tus sellos.';
  $('catalog-back').hidden=!selectedPlan;$('catalog-back').href=location.pathname+'?club=1#'+token;
  const list=$('catalog-list');list.replaceChildren();$('catalog-retry').hidden=true;
  if(activeClub){$('catalog-status').textContent='Los beneficios y el estado de tu suscripción se muestran en esta página.';return;}
  if(!catalog){if(!catalogBusy)void loadCatalog();return;}
- $('catalog-status').textContent=catalog.length?'':'No hay planes disponibles por el momento.';
+ $('catalog-status').textContent=!catalog.length?'No hay planes configurados por el momento.':catalog.some(p=>p.active===false)?'Los planes pausados se muestran como no disponibles; administración puede habilitarlos.':'';
  for(const p of catalog){
   const card=document.createElement('article');card.className='club-plan';
   const title=document.createElement('h3');title.textContent=p.name;
   const price=document.createElement('strong');price.className='club-price';price.textContent=(p.priceCents/100).toLocaleString('es-AR',{style:'currency',currency:'ARS'})+' / mes';
   const benefits=document.createElement('ul');for(const b of p.benefits||[]){const li=document.createElement('li');li.textContent=b;benefits.append(li);}
   const link=document.createElement('a');link.className='action';link.textContent='Elegir '+p.name;link.href=location.pathname+'?club=1&plan='+encodeURIComponent(p.id)+'#'+token;
-  card.append(title,price,benefits,link);list.append(card);
+  if(p.active===false){const unavailable=document.createElement('p');unavailable.className='loyal-muted';unavailable.textContent='Próximamente · Plan no habilitado';card.append(title,price,benefits,unavailable);}else{card.append(title,price,benefits,link);}list.append(card);
  }
 }
 async function loadCatalog(){
  if(catalogBusy)return;catalogBusy=true;$('catalog-status').textContent='Consultando planes…';
- try{const r=await fetch('/.netlify/functions/club-plans',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok||!Array.isArray(d.plans))throw Error('No se pudieron consultar los planes.');catalog=d.plans;renderCatalog();}
+ try{const r=await fetch('/.netlify/functions/club-plans?catalog=1',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok||!Array.isArray(d.plans))throw Error('No se pudieron consultar los planes.');catalog=Array.isArray(d.catalog)?d.catalog:d.plans;renderCatalog();}
  catch(e){$('catalog-status').textContent=e.message;$('catalog-retry').hidden=false;}
  finally{catalogBusy=false;}
 }
