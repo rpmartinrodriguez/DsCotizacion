@@ -19,7 +19,7 @@ export function verifyWalletPortalToken(token,origin,key){
  return timingSafeEqual(Buffer.from(sig,'hex'),Buffer.from(expected,'hex'))?card:null;
 }
 export async function resolveWalletPortalRef({db,origin,token}){
- if(!allowedOrigin(origin)||(origin===productionOrigin?process.env.CONTEXT!=='production':process.env.CONTEXT==='production')||!isWalletPortalToken(token))return null;
+ if(!allowedOrigin(origin)||(origin===productionOrigin?process.env.CLUB_MP_LIVE_CONTEXT!=='production':process.env.CLUB_MP_LIVE_CONTEXT==='production'||process.env.CONTEXT==='production')||!isWalletPortalToken(token))return null;
  const card=verifyWalletPortalToken(token,origin,readServiceAccount().privateKey);
  if(!card)return null;
  const q=await db.collection('dsLoyaltyMembers'+(origin===productionOrigin?'Live':'Test')).where('card','==',card).limit(2).get();
