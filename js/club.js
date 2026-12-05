@@ -123,7 +123,7 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
   if(!mpAvailable)return;
   const user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
   const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({action:'connection'})});
-  const d=await r.json();$('mp-result').textContent=d.message||'No se pudo verificar.';if(!r.ok||!d.ok)throw Error(d.message||'No se pudo verificar.');
+  const d=await r.json();$('mp-result').textContent=d.message||'No se pudo verificar.';if(!r.ok||!d.ok)throw Error(d.message||'No se pudo verificar.');if(mpLive&&d.connected===true&&d.enabled===false)$('mp-result').textContent='Conexión correcta. Contrataciones deshabilitadas: en Netlify → Production, cambiá CLUB_MP_LIVE_ENABLED a 1 y redesplegá. No hace falta cambiar las credenciales.';
  });
  $('wallet-sync').onclick=()=>run($('wallet-sync'),async()=>{
   if(!mpAvailable||!selected)return;const id=selected.id;
