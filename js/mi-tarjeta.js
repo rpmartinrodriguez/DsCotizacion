@@ -157,20 +157,45 @@ $('mp-recover').onclick=()=>run($('mp-recover'),async()=>{
  catch(e){await loadMp();$('request-status').textContent=e.message;}
 });
 $('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
-function gmailSuggestion(value){
- const typed=String(value||'').trim(),match=/^([a-z0-9][a-z0-9._+%-]*)(?:@([a-z.]*))?$/i.exec(typed);
- if(!match||match[1].length>64||!('gmail.com'.startsWith((match[2]||'').toLowerCase())))return '';
- const suggested=match[1]+'@gmail.com';
- return typed.toLowerCase()===suggested.toLowerCase()?'':suggested;
+// Optional email chooser, not an authentication or membership management mechanism.
+let googleEmailInit=null,googleEmailClient=null,googleEmailBusy=false;
+function googleEmailMessage(value){const el=$('mp-google-email-status');if(el)el.textContent=value;}
+function googleEmailReset(message=''){
+ googleEmailBusy=false;const button=$('mp-google-email');if(button)button.disabled=false;
+ googleEmailMessage(message);
 }
-function updateGmailSuggestion(){
- const button=$('mp-gmail-suggestion');if(!button)return;
- const suggestion=mpLive?gmailSuggestion($('mp-email').value):'';
- button.hidden=!suggestion;button.textContent=suggestion?'Usar '+suggestion:'';
- button.dataset.email=suggestion;
+async function receiveGoogleEmail(response){
+ try{
+  if(response.error||!response.access_token)throw Error('No se seleccionó una cuenta.');
+  const r=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+response.access_token},cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(10000)});
+  const data=await r.json();
+  if(!r.ok||data.email_verified!==true||typeof data.email!=='string'||!/^\S+@\S+\.\S+$/.test(data.email))throw Error('No se pudo obtener un correo confirmado.');
+  if($('mp-test').hidden||!registeredCard){googleEmailReset();return;}
+  $('mp-email').value=data.email;updateMpButton();
+  googleEmailReset('Correo seleccionado. Confirmá que coincida con tu cuenta de Mercado Pago.');
+ }catch{googleEmailReset('No pudimos obtener el correo de Google. Podés ingresarlo manualmente.');}
 }
+function prepareGoogleEmail(){
+ if(!mpLive||googleEmailInit||!$('mp-google-email'))return;
+ googleEmailInit=(async()=>{
+  try{
+   const r=await fetch('/.netlify/functions/club-google-email-config',{cache:'no-store'}),data=await r.json();
+   if(!r.ok||!data.clientId)return;
+   if(!window.google?.accounts?.oauth2)await new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=reject;document.head.append(script);
+   });
+   googleEmailClient=window.google.accounts.oauth2.initTokenClient({client_id:data.clientId,scope:'openid email',include_granted_scopes:false,callback:receiveGoogleEmail,error_callback:()=>googleEmailReset('No se completó la selección. Podés escribir tu correo.')});
+   $('mp-google-email-wrap').hidden=false;
+  }catch{/* Keep normal checkout available if Google is unavailable. */}
+ })();
+}
+if($('mp-google-email'))$('mp-google-email').onclick=()=>{
+ if(!googleEmailClient||googleEmailBusy||!registeredCard||$('mp-test').hidden)return;
+ googleEmailBusy=true;$('mp-google-email').disabled=true;googleEmailMessage('Elegí tu cuenta de Google.');
+ try{googleEmailClient.requestAccessToken({prompt:'select_account'});}catch{googleEmailReset('No se pudo abrir Google. Ingresá tu correo manualmente.');}
+};
 function updateMpButton(){
- updateGmailSuggestion();
+ if(mpLive&&registeredCard&&!$('mp-test').hidden)prepareGoogleEmail();
  const email=$('mp-email'),accepted=$('mp-consent').checked;
  const validEmail=email.value.trim().length>0&&email.validity.valid;
  const enabled=mpAvailable&&registeredCard&&Boolean(offer)&&!$('mp-test').hidden&&!mpChecking&&!mpSubmitting&&accepted&&validEmail;
@@ -182,10 +207,6 @@ function updateMpButton(){
 $('mp-consent').addEventListener('change',updateMpButton);
 $('mp-email').addEventListener('input',updateMpButton);
 $('mp-email').addEventListener('change',updateMpButton);
-if($('mp-gmail-suggestion'))$('mp-gmail-suggestion').onclick=()=>{
- const email=gmailSuggestion($('mp-email').value);if(!mpLive||!email)return;
- $('mp-email').value=email;updateMpButton();$('mp-consent').focus();
-};
 $('mp-start').onclick=async()=>{
  updateMpButton();if($('mp-start').disabled)return;
  mpSubmitting=true;updateMpButton();
