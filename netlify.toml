@@ -6,3 +6,6 @@
   to = "/.netlify/functions/apple-wallet-service/:splat"
   status = 200
   force = true
+
+# Redeploy de pruebas Club Payments: incorporar variables de entorno configuradas en Netlify.
+# Segundo redeploy de prueba: credenciales corregidas en Netlify.

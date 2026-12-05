@@ -1,3 +1,4 @@
+import {isWalletPortalToken,resolveWalletPortalRef} from './lib/club-wallet-portal.mjs';
 import {clubAction} from './lib/fidelizacion-club.mjs';
 import {submitClubRequest,requestView} from './lib/club-web.mjs';
 import {clubView} from '../../shared/club-core.mjs';
@@ -58,8 +59,11 @@ export default async function(request,context){
   const settingsRef=programRef(db,origin,prod,hash);
   const program=programSettings((await settingsRef.get()).data());
   if(publicActions.includes(action)){
-   if(!validId(body.token))fail(404,'Invitación inválida.');
-   const ref=members.doc(hash(body.token));
+   const walletPortal=isWalletPortalToken(body.token);
+   if(walletPortal&&action!=='invite-status')fail(403,'Este enlace permite consultar tu tarjeta y gestionar el Club.');
+   if(!walletPortal&&!validId(body.token))fail(404,'Invitación inválida.');
+   const ref=walletPortal?await resolveWalletPortalRef({db,origin,token:body.token}):members.doc(hash(body.token));
+   if(!ref)fail(404,'Enlace de tarjeta inválido o vencido.');
    if(action==='public-register'){
     const name=clean(body.name,100),phone=clean(body.phone,35),birthdate=body.birthdate,dni=dniOf(body.dni);
     if(!validContact(name,phone,birthdate)||!validDni(dni)||body.accept!==true)fail(400,'Revisá los datos y aceptá el aviso de privacidad.');
@@ -192,6 +196,8 @@ export default async function(request,context){
     if(!m||m.origin!==origin)fail(404,'Cliente no encontrado.');
     if(retired(m)){if(action!=='retry-revocation')fail(409,'El registro ya fue dado de baja.');return m;}
     if(action!=='retire-member'||m.state!=='registered')fail(409,'Registro no activo.');
+    if(prod&&m.clubMp&&!['cancelled','failed'].includes(m.clubMp.status))fail(409,'Cancelá y verificá primero la renovación de Mercado Pago antes de dar de baja este cliente.');
+    if(prod&&m.club?.source==='mp-live'&&clubView(m)?.status==='active')fail(409,'El cliente todavía tiene un período abonado vigente. No se puede eliminar su registro.');
     await claimDni(tx,index,origin,'',body.id,m.dni||'');
     const tombstone={origin,card:m.card,state:'retired',mode,retiredAt:Date.now(),retiredBy:uid,revocation:'pending',consent:false,birthdayReminder:false,...(mode==='reset'?{previousStamps:stamps(m),previousPurchases:count(m)}:{})};
     tx.set(ref,tombstone);return tombstone;
@@ -265,7 +271,7 @@ export default async function(request,context){
    await settingsRef.set({...config,updatedAt:Date.now(),updatedBy:uid},{merge:true});
    return json(200,{ok:true,program:config});
   }
-  if(['wallet-bulk-start','wallet-bulk-status'].includes(action))return json(200,{ok:true,...await walletSyncAction({db,origin,prod,uid,body})});
+  if(['wallet-bulk-start','wallet-bulk-status','wallet-bulk-step'].includes(action))return json(200,{ok:true,...await walletSyncAction({db,origin,prod,uid,body})});
   if(action==='locations-get'||action==='locations-save'){
    const wallet=await googleWallet(prod);
    if(action==='locations-get')return json(200,{ok:true,...await wallet.getLocations()});
@@ -280,7 +286,9 @@ export default async function(request,context){
   }
   if(['wallet-style','wallet-style-test'].includes(action)){
    if(body.confirm!==true||(prod&&action==='wallet-style-test'))fail(403,'Confirmá la actualización de la plantilla del entorno actual.');
-   const wallet=await googleWallet(prod);return json(200,{ok:true,...await wallet.styleClass()});
+   const wallet=await googleWallet(prod),result=await wallet.styleClass();
+   if(result.titleConfirmed)await settingsRef.set({walletDesignRevision:Date.now()},{merge:true});
+   return json(200,{ok:true,...result});
   }
   if(['wallet-check','wallet-create','wallet-create-test'].includes(action)){
    if(action!=='wallet-check'&&(body.confirm!==true||(prod&&action==='wallet-create-test')))fail(403,'Confirmá la creación de la plantilla del entorno actual.');

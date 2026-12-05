@@ -189,3 +189,30 @@ body.ds-loyalty {
  .ds-loyalty .lw-mobile-nav select{background:var(--lw-tint);border-color:#ce9bb5;color:var(--lw-deep)}
  .ds-loyalty .lw-pane-head{padding:11px 12px}
 }
+
+/* Programa comercial: cambios y publicación en el mismo lugar. */
+.ds-loyalty .loyal-tabs button.lw-nav-child{width:calc(100% - 16px);margin-left:16px;min-height:34px;font-size:.76rem;padding:6px 7px}
+.ds-loyalty .loyal-tabs button.lw-nav-child:not(.active){background:#fff7fb}
+.ds-loyalty .lw-design-action{background:var(--lw-pale);border-color:var(--lw-border);margin-top:16px}
+.ds-loyalty #loyal-settings .loyal-bulk-sync{padding:16px;margin:12px 0;border-left:4px solid var(--lw-brand)}
+.ds-loyalty .lw-sync-summary{display:grid;gap:6px;margin-top:16px;border-left:4px solid #a53569;background:var(--lw-pale)}
+.ds-loyalty .lw-sync-state[data-state=pending],.ds-loyalty .lw-sync-summary[data-state=pending] #loyal-sync-summary-text{background:#fff3e1!important;color:#795016!important;border-color:#edc994!important}
+.ds-loyalty .lw-sync-state[data-state=ok],.ds-loyalty .lw-sync-summary[data-state=ok] #loyal-sync-summary-text{background:#edf3ea!important;color:#36573a!important;border-color:#c7d8c2!important}
+.ds-loyalty .lw-sync-state[data-state=running],.ds-loyalty .lw-sync-summary[data-state=running] #loyal-sync-summary-text{background:#f6e6ef!important;color:#78324f!important}
+.ds-loyalty #loyal-wallet-last-sync{font-size:.78rem}
+.ds-loyalty #loyal-sync-summary-open{justify-self:start}
+.ds-loyalty #loyal-wallet-bulk-retry:not([hidden]){border-color:#a53569;font-weight:700}
+@media(max-width:600px){.ds-loyalty #loyal-settings .loyal-bulk-sync .loyal-row button{flex:1 1 150px}.ds-loyalty #loyal-settings .loyal-bulk-sync{padding:12px}}
+
+/* Sectores independientes, acciones secundarias dentro del sector. */
+.ds-loyalty .lw-section-tabs{display:flex;gap:7px;flex-wrap:wrap;padding:9px;background:white;border:1px solid var(--lw-border);border-radius:10px}
+.ds-loyalty .lw-section-tabs button{flex:1 1 auto;font-size:.82rem;padding:10px 13px;min-height:39px;background:var(--lw-pale);color:var(--lw-deep);border:1px solid #e5c4d4;border-radius:7px;font-weight:650;cursor:pointer}
+.ds-loyalty .lw-section-tabs button[aria-pressed=true]{background:var(--lw-brand);color:white;border-color:var(--lw-brand)}
+.ds-loyalty .lw-section-tabs button:focus-visible{outline:2px solid var(--lw-brand);outline-offset:2px}
+.ds-loyalty .loyal-wallet-panel .loyal-bulk-sync{padding:16px;margin:14px 0;border-left:4px solid var(--lw-brand)}
+.ds-loyalty .lw-composer-home .lw-campaign-step{background:white}
+.ds-loyalty .lw-composer-home .loyal-confirm-section[hidden]{display:none!important}
+.ds-loyalty [data-loyal-pane=campaigns] .lw-composer-home{margin-top:14px}
+.ds-loyalty [data-loyal-pane=campaigns] .lw-fold{margin-top:14px}
+.ds-loyalty #loyal-wallet-bulk-status{overflow-wrap:anywhere}
+@media(max-width:600px){.ds-loyalty .lw-section-tabs{gap:5px;padding:6px}.ds-loyalty .lw-section-tabs button{font-size:.75rem;padding:8px 6px}.ds-loyalty .loyal-wallet-panel .loyal-bulk-sync .loyal-row button{flex:1 1 145px}}

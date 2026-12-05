@@ -35,3 +35,9 @@ export async function submitClubRequest({db,ref,origin,prod,body}){
   return {clubRequest:requestView({clubRequest:request})};
  });
 }
+
+// Preview catalog: keep unpublished offers visible as unavailable, never sell them.
+export function previewCatalog(settings,origin){
+ const plans=Array.isArray(settings?.plans)?settings.plans:[];
+ return plans.filter(p=>key(p.id)&&typeof p.name==='string'&&Number.isSafeInteger(p.priceCents)&&p.priceCents>0).map(p=>({id:p.id,name:p.name,priceCents:p.priceCents,currency:'ARS',periodDays:30,active:p.active===true,benefits:(Array.isArray(p.benefits)?p.benefits:[]).map(clubBenefitLabel)})).sort((a,b)=>a.priceCents-b.priceCents||a.name.localeCompare(b.name));
+}

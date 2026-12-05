@@ -76,15 +76,15 @@ export async function sendToDevices(services, origin, message, {uid=null,tokenHa
     if(!delivered&&transientFailure)throw Object.assign(new Error('FCM no aceptó el envío.'),{code:transientFailure});
     return {delivered,devices:devices.length};
 }
-export async function dispatchOnce(services,origin,message) {
+export async function dispatchOnce(services,origin,message,{uid=null,tokenHash=null}={}) {
     const ref=services.db.collection('dsPushEvents').doc(hash(origin+'|'+message.id));
     const claim=await services.db.runTransaction(async tx=>{
         const old=await tx.get(ref);
         if(old.exists && (old.data().status==='sent' || (old.data().status==='sending' && old.data().claimedAt?.toMillis()>Date.now()-120000))) return false;
-        tx.set(ref,{id:message.id,origin,status:'sending',claimedAt:Timestamp.now(),title:message.title,body:message.body,path:message.path},{merge:true});return true;
+        tx.set(ref,{id:message.id,origin,status:'sending',claimedAt:Timestamp.now(),title:message.title,body:message.body,path:message.path,...(uid?{recipientUid:uid}:{})},{merge:true});return true;
     });
     if(!claim)return {duplicate:true};
-    try { const result=await sendToDevices(services,origin,message);await ref.update({status:'sent',sentAt:FieldValue.serverTimestamp(),...result});return result; }
+    try { const result=await sendToDevices(services,origin,message,{uid,tokenHash});await ref.update({status:'sent',sentAt:FieldValue.serverTimestamp(),...result});return result; }
     catch(error){await ref.update({status:'failed'});throw error;}
 }
 
