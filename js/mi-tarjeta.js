@@ -157,7 +157,20 @@ $('mp-recover').onclick=()=>run($('mp-recover'),async()=>{
  catch(e){await loadMp();$('request-status').textContent=e.message;}
 });
 $('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
+function gmailSuggestion(value){
+ const typed=String(value||'').trim(),match=/^([a-z0-9][a-z0-9._+%-]*)(?:@([a-z.]*))?$/i.exec(typed);
+ if(!match||match[1].length>64||!('gmail.com'.startsWith((match[2]||'').toLowerCase())))return '';
+ const suggested=match[1]+'@gmail.com';
+ return typed.toLowerCase()===suggested.toLowerCase()?'':suggested;
+}
+function updateGmailSuggestion(){
+ const button=$('mp-gmail-suggestion');if(!button)return;
+ const suggestion=mpLive?gmailSuggestion($('mp-email').value):'';
+ button.hidden=!suggestion;button.textContent=suggestion?'Usar '+suggestion:'';
+ button.dataset.email=suggestion;
+}
 function updateMpButton(){
+ updateGmailSuggestion();
  const email=$('mp-email'),accepted=$('mp-consent').checked;
  const validEmail=email.value.trim().length>0&&email.validity.valid;
  const enabled=mpAvailable&&registeredCard&&Boolean(offer)&&!$('mp-test').hidden&&!mpChecking&&!mpSubmitting&&accepted&&validEmail;
@@ -168,6 +181,11 @@ function updateMpButton(){
 }
 $('mp-consent').addEventListener('change',updateMpButton);
 $('mp-email').addEventListener('input',updateMpButton);
+$('mp-email').addEventListener('change',updateMpButton);
+if($('mp-gmail-suggestion'))$('mp-gmail-suggestion').onclick=()=>{
+ const email=gmailSuggestion($('mp-email').value);if(!mpLive||!email)return;
+ $('mp-email').value=email;updateMpButton();$('mp-consent').focus();
+};
 $('mp-start').onclick=async()=>{
  updateMpButton();if($('mp-start').disabled)return;
  mpSubmitting=true;updateMpButton();
