@@ -1,3 +1,4 @@
+import {isCheckoutToken,identifyForCheckout,resolveCheckout,checkoutBlocked} from './lib/club-checkout-access.mjs';
 import {googleWallet} from './lib/fidelizacion-google.mjs';
 import {isWalletPortalToken,resolveWalletPortalRef} from './lib/club-wallet-portal.mjs';
 import {tryClubWallet} from './lib/club-wallet-sync.mjs';
@@ -6,7 +7,7 @@ import {runClubReconciliation} from './lib/club-mp-reconcile.mjs';
 import {admin,authorize,hash,productionOrigin,dispatchOnce} from './lib/push-admin.mjs';
 import {mpConfigFor,mpFor,requireSeller,mpOriginAllowed,mpLive,mpSuffix,recoverSubscription,syncMemberPayments,createSubscription,cancelSubscription,reconcileSubscription,subscriptionView} from './lib/club-mp.mjs';
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
-export default async function(request){
+export default async function(request,context){
  try{
   const origin=new URL(request.url).origin;
   if(!mpOriginAllowed(origin))return json(403,{ok:false,message:'Entorno de pagos no autorizado.'});
@@ -55,6 +56,15 @@ export default async function(request){
    }
    return json(200,{ok:true,...await syncMemberPayments({db,ref,origin})});
   }
+  if(body.action==='identify')return json(200,{ok:true,...await identifyForCheckout({db,origin,body,ip:context?.ip})});
+  const checkoutOnly=isCheckoutToken(body.token);
+  if(checkoutOnly){
+   if(!['status','create'].includes(body.action))return json(403,{ok:false,message:'Este acceso sólo permite contratar. Gestioná tu membresía desde Wallet o en el local.'});
+   const ref=await resolveCheckout({db,origin,token:body.token});if(!ref)return json(403,{ok:false,message:'La identificación venció. Volvé a ingresar tus datos.'});
+   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body,checkoutOnly:true})});
+   let connected=false;try{await requireSeller(origin);connected=true;}catch{}
+   const m=(await ref.get()).data();return json(200,{ok:true,configured:connected&&config.enabled,connected,enabled:config.enabled,checkoutBlocked:checkoutBlocked(m),mode:prod?'live':'test'});
+  }
   const walletPortal=isWalletPortalToken(body.token);
   if(typeof body.token!=='string'||(!walletPortal&&!(/^[a-f0-9]{64}$/.test(body.token))))return json(403,{ok:false,message:'Tarjeta inválida.'});
   const ref=walletPortal?await resolveWalletPortalRef({db,origin,token:body.token}):db.collection('dsLoyaltyMembers'+mpSuffix(origin)).doc(hash(body.token));
@@ -64,7 +74,7 @@ export default async function(request){
   if(body.action==='status'){
    let connected=false;try{await requireSeller(origin);connected=true;}catch{}
    const configured=connected&&config.enabled;
-   return json(200,{ok:true,configured,connected,mode:prod?'live':'test',subscription:subscriptionView(m)});
+   return json(200,{ok:true,configured,connected,enabled:config.enabled,mode:prod?'live':'test',subscription:subscriptionView(m)});
   }
   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body})});
   if(body.action==='sync'){
