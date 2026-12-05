@@ -134,7 +134,17 @@ export async function createSubscription({db,ref,origin,body,checkoutOnly=false,
   tx.set(attemptRef(db,origin,reference),{origin,memberId:ref.id,...state});
   return {plan:p,state};
  });
- if(result.existing)return {checkoutUrl:result.existing};
+ if(result.existing){
+  if(direct){
+   const m=(await ref.get()).data(),old=m?.clubMp;
+   if(!old||!validId(old.providerPlanId)||old.checkoutUrl!==result.existing)fail(409,'No se encontró el enlace anterior.');
+   const scan=await mpFor(origin,'/preapproval/search?preapproval_plan_id='+encodeURIComponent(old.providerPlanId)+'&limit=20&offset=0');
+   if(!Array.isArray(scan.results)||scan.paging?.total!==0||scan.results.length!==0)fail(409,'Hay una adhesión iniciada o no se pudo verificar el estado. Sincronizá desde administración.');
+   const plan=await mpFor(origin,'/preapproval_plan/'+encodeURIComponent(old.providerPlanId));
+   if(validateDirectPlan(origin,plan,{name:old.planName,priceCents:old.priceCents},old.reference)!==result.existing)fail(409,'El enlace anterior cambió.');
+  }
+  return {checkoutUrl:result.existing};
+ }
  // On an ambiguous timeout the attempt stays locked for reconciliation, never automatically retried.
  let d;
  try{d=await mpFor(origin,direct?'/preapproval_plan':'/preapproval',{method:'POST',body:direct?directPlanBody({plan:result.plan,reference,origin}):checkoutBody({plan:result.plan,email,reference,origin}),config});}
@@ -164,6 +174,8 @@ export async function createSubscription({db,ref,origin,body,checkoutOnly=false,
 // subscribers remain active. If the API does not accept closing it, flag review.
 async function closeDirectLink({db,origin,ref,reference,providerPlanId}){
  const a=attemptRef(db,origin,reference),path='/preapproval_plan/'+encodeURIComponent(providerPlanId);
+ const binding=(await directPlanRef(db,origin,providerPlanId).get()).data(),attempt=(await a.get()).data();
+ if(binding?.origin!==origin||binding.reference!==reference||binding.memberId!==ref.id||attempt?.providerPlanId!==providerPlanId||attempt.memberId!==ref.id)fail(409,'No se pudo comprobar el plan que se intenta cerrar.');
  let closed=false;
  try{
   let d=await mpFor(origin,path);verifyCollector(origin,d);if(d.id!==providerPlanId)fail(409,'Plan incorrecto.');
@@ -289,7 +301,7 @@ export async function reconcileInvoice({db,origin,id,expectedSubscriptionId,expe
  const attempt=(await a.get()).data();
  if(!attempt||attempt.origin!==origin)return {ignored:true};
  const reconciled=await reconcileSubscription({db,origin,id:invoice.preapproval_id});
- if(reconciled.duplicate)return {status:'review',duplicate:true};
+ if(reconciled.duplicate){await db.collection('dsClubMpDirectReviews'+mpSuffix(origin)).doc(hash(origin+'|'+invoice.preapproval_id)).set({invoiceId:id,paymentId:String(invoice.payment?.id||''),paymentReview:true},{merge:true});return {status:'review',duplicate:true};}
  const pid=String(invoice.payment?.id||'');
  if(expectedPaymentId&&pid!==expectedPaymentId)fail(409,'La factura no corresponde al pago notificado.');
  const payment=/^\d{1,30}$/.test(pid)?await mpFor(origin,'/v1/payments/'+pid):null;
