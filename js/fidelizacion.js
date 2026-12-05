@@ -1,6 +1,6 @@
 import {setupLoyaltyWorkspace} from './loyalty-workspace.js?v=3';
 import {posterBlob,downloadPoster,openPoster} from './loyalty-poster.js?v=1';
-import {setupClub} from './club.js?v=17';
+import {setupClub} from './club.js?v=18';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import {firebaseConfig} from './firebase-config.js';
@@ -108,7 +108,7 @@ $('design-action').insertBefore($('wallet-style'),$('design-result'));
  campaignPanel.append($('marketing-kind').closest('.loyal-subsection'),$('marketing-list').closest('.loyal-subsection'));
  const campaignHint=node('p','');campaignHint.className='loyal-muted';campaignHint.textContent='El borrador de destinatarios y mensaje se conserva al cambiar entre Notificaciones y Campañas.';campaignPanel.insertBefore(campaignHint,campaignHome);
  const notifyHint=node('p','Para programar un aviso o emitir un cupón, utilizá Campañas. El borrador se conserva.');notifyHint.className='loyal-muted';pushPanel.append(notifyHint);
- const club=setupClub(api,$('club'));
+ const club=setupClub(api,$('club'),{onMemberRetired:async id=>{if(detail?.id===id){detail=null;$('detail').hidden=true;}rows=rows.filter(x=>x.id!==id);await load();await loadRetired();}});
  const panes={club:[$('club')],summary:[$('overview')],clients:[clientPanel],purchases:[purchasePanel,$('detail')],wallet:[walletPanel,$('location')],qr:[qrPanel],push:[pushPanel,birthPanel,$('send')],campaigns:[campaignPanel],settings:[$('settings')]};
 for(const [name,sections] of Object.entries(panes)){const div=node('div','');div.className='loyal-pane';div.dataset.loyalPane=name;for(const s of sections)div.append(s);adminRoot.append(div);}
 const workspace=setupLoyaltyWorkspace(adminRoot,panes,name=>switchTab(name));
