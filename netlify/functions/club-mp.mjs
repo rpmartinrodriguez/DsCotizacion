@@ -61,9 +61,9 @@ export default async function(request,context){
   if(checkoutOnly){
    if(!['status','create'].includes(body.action))return json(403,{ok:false,message:'Este acceso sólo permite contratar. Gestioná tu membresía desde Wallet o en el local.'});
    const ref=await resolveCheckout({db,origin,token:body.token});if(!ref)return json(403,{ok:false,message:'La identificación venció. Volvé a ingresar tus datos.'});
-   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body,checkoutOnly:true})});
+   if(body.action==='create')return json(200,{ok:true,...await createSubscription({db,ref,origin,body,checkoutOnly:true,checkoutSession:hash(body.token)})});
    let connected=false;try{await requireSeller(origin);connected=true;}catch{}
-   const m=(await ref.get()).data();return json(200,{ok:true,configured:connected&&config.enabled,connected,enabled:config.enabled,checkoutBlocked:checkoutBlocked(m),mode:prod?'live':'test'});
+   const m=(await ref.get()).data();return json(200,{ok:true,configured:connected&&config.enabled,connected,enabled:config.enabled,checkoutBlocked:checkoutBlocked(m,Date.now(),hash(body.token)),mode:prod?'live':'test'});
   }
   const walletPortal=isWalletPortalToken(body.token);
   if(typeof body.token!=='string'||(!walletPortal&&!(/^[a-f0-9]{64}$/.test(body.token))))return json(403,{ok:false,message:'Tarjeta inválida.'});
