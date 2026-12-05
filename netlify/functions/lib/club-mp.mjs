@@ -83,7 +83,7 @@ function checkoutUrl(v){
  if(u.protocol!=='https:'||!['www.mercadopago.com.ar','www.mercadopago.com','mercadopago.com.ar','mercadopago.com'].includes(u.hostname)||!u.pathname.startsWith('/subscriptions/checkout'))fail(502,'Enlace de contratación inválido.');
  return u.href;
 }
-export async function createSubscription({db,ref,origin,body,checkoutOnly=false}){
+export async function createSubscription({db,ref,origin,body,checkoutOnly=false,checkoutSession=''}){
  const config=mpConfigFor(origin);if(!mpOriginAllowed(origin)||!config.ready)fail(503,'La conexión de Mercado Pago todavía no está configurada.');if(!config.enabled)fail(503,'Las nuevas contrataciones todavía están deshabilitadas.');
  await requireSeller(origin);
  const email=normalizedPayerEmail(body.email);
@@ -97,12 +97,12 @@ export async function createSubscription({db,ref,origin,body,checkoutOnly=false}
   if(m.club?.status==='active'&&m.club.endAt>Date.now())fail(409,'Ya tenés una membresía vigente.');
   const old=m.clubMp;
   if(old&&!['cancelled','failed'].includes(old.status)){
-   if(checkoutOnly)fail(409,'Ya hay una contratación vinculada. Gestioná su estado desde tu tarjeta Wallet o en el local.');
+   if(checkoutOnly&&(!checkoutSession||old.checkoutSession!==checkoutSession))fail(409,'Ya hay una contratación vinculada. Gestioná su estado desde tu tarjeta Wallet o en el local.');
    if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl){if(old.payerEmail&&old.payerEmail!==email)fail(409,'El intento pendiente fue creado con otro correo. Consultá el estado o cancelalo antes de iniciar otro.');return {existing:old.checkoutUrl};}
    fail(409,'Ya existe una contratación o intento pendiente. Verificá su estado antes de iniciar otro.');
   }
   const planSnapshot=settings.plans.find(x=>x.id===p.id);
-  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,benefits:planSnapshot.benefits||[],status:'creating',payerEmail:email,payerEmailSource:'entered',createdAt:Date.now()};
+  const state={reference,planId:p.id,planName:p.name,priceCents:p.priceCents,benefits:planSnapshot.benefits||[],status:'creating',...(checkoutOnly&&checkoutSession?{checkoutSession}:{}),payerEmail:email,payerEmailSource:'entered',createdAt:Date.now()};
   tx.update(ref,{clubMp:state});
   tx.set(attemptRef(db,origin,reference),{origin,memberId:ref.id,...state});
   return {plan:p,state};
