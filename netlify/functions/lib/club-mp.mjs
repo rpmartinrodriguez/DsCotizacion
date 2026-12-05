@@ -83,8 +83,8 @@ function checkoutUrl(v){
  if(u.protocol!=='https:'||!['www.mercadopago.com.ar','www.mercadopago.com','mercadopago.com.ar','mercadopago.com'].includes(u.hostname)||!u.pathname.startsWith('/subscriptions/checkout'))fail(502,'Enlace de contratación inválido.');
  return u.href;
 }
-export async function createSubscription({db,ref,origin,body}){
- const config=mpConfigFor(origin);if(!mpOriginAllowed(origin)||!config.ready||!config.enabled)fail(503,'Las nuevas contrataciones de este entorno todavía no están habilitadas.');
+export async function createSubscription({db,ref,origin,body,checkoutOnly=false}){
+ const config=mpConfigFor(origin);if(!mpOriginAllowed(origin)||!config.ready)fail(503,'La conexión de Mercado Pago todavía no está configurada.');if(!config.enabled)fail(503,'Las nuevas contrataciones todavía están deshabilitadas.');
  await requireSeller(origin);
  const email=normalizedPayerEmail(body.email);
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||body.confirm!==true||!validId(body.planId)||!Number.isSafeInteger(body.expectedCents))fail(400,'Confirmá el plan, precio y correo electrónico.');
@@ -97,6 +97,7 @@ export async function createSubscription({db,ref,origin,body}){
   if(m.club?.status==='active'&&m.club.endAt>Date.now())fail(409,'Ya tenés una membresía vigente.');
   const old=m.clubMp;
   if(old&&!['cancelled','failed'].includes(old.status)){
+   if(checkoutOnly)fail(409,'Ya hay una contratación vinculada. Gestioná su estado desde tu tarjeta Wallet o en el local.');
    if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl){if(old.payerEmail&&old.payerEmail!==email)fail(409,'El intento pendiente fue creado con otro correo. Consultá el estado o cancelalo antes de iniciar otro.');return {existing:old.checkoutUrl};}
    fail(409,'Ya existe una contratación o intento pendiente. Verificá su estado antes de iniciar otro.');
   }
