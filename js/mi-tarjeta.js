@@ -4,7 +4,7 @@ const isCheckoutToken=t=>/^c\.[a-f0-9]{64}$/.test(t||'');
 let checkoutOnly=false,token=location.hash.slice(1);const mpTest=location.hostname==='deploy-preview-35--dulce-app.netlify.app',mpLive=location.hostname==='dulce-app.netlify.app',mpAvailable=mpTest||mpLive;if(mpAvailable&&!token&&new URLSearchParams(location.search).has('mpReturn')){try{const saved=sessionStorage.getItem('ds-club-mp-card');if(isCheckoutToken(saved)){const plan=sessionStorage.getItem('ds-club-mp-plan');if(plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan)){token=saved;checkoutOnly=true;history.replaceState(null,'',location.pathname+'?plan='+encodeURIComponent(plan)+'&mpReturn=1');}}else if(validPortalToken(saved)){token=saved;history.replaceState(null,'',location.pathname+(token.startsWith('w.')?'?club=1':'')+'#'+token);}}catch{}}const publicEntry=!token,walletEntry=token.startsWith('w.');
 const params=new URLSearchParams(location.search);const selectedPlan=params.get('plan');const catalogEntry=params.get('club')==='1'&&!selectedPlan;let offer=null,registeredCard=false,currentRequest=null,mpState=null,mpError='',mpChecking=false,offerError='',mpSubmitting=false;
 if(mpTest){$('test-banner').hidden=false;$('back-web').hidden=true;}if(mpAvailable&&selectedPlan)$('register-submit').textContent='Continuar a la contratación';
-if(mpLive){$('mp-test').querySelector('h3').textContent='Contratación mensual';$('mp-test').querySelector('p').textContent='Débito mensual automático. Podés cancelar la renovación cuando quieras; conservás el período abonado.';$('mp-email').parentElement.firstChild.textContent='Correo electrónico del comprador';$('mp-consent').parentElement.lastChild.textContent=' Confirmo el plan, su importe y el débito mensual automático.';}
+if(mpLive){$('mp-test').querySelector('h3').textContent='Contratación mensual';$('mp-test').querySelector('p').textContent='Débito mensual automático. Podés cancelar la renovación cuando quieras; conservás el período abonado.';$('mp-email').parentElement.hidden=true;$('mp-email-note').hidden=true;$('mp-google-email-wrap').hidden=true;$('mp-consent').parentElement.lastChild.textContent=' Confirmo el plan, su importe y el débito mensual automático.';}
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
 const dateParts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
@@ -120,7 +120,7 @@ $('existing-form').onsubmit=async e=>{
 $('existing-yes').onclick=async()=>{
  if(!pendingIdentity)return;
  token=pendingIdentity;pendingIdentity=null;checkoutOnly=true;registeredCard=true;$('register').hidden=true;$('existing-form').reset();$('existing').hidden=true;$('existing-name').textContent='';
- status('¡Listo! Conservás tu tarjeta y tus sellos.');renderOffer();await loadMp();if(!$('mp-test').hidden)$('mp-email').focus();
+ status('¡Listo! Conservás tu tarjeta y tus sellos.');renderOffer();await loadMp();if(!$('mp-test').hidden)$(mpLive?'mp-consent':'mp-email').focus();
 };
 if(selectedPlan){renderOffer();loadOffer();if(checkoutOnly)loadMp();}
 
@@ -131,7 +131,7 @@ async function mpApi(action,data={}){
 function renderMpOffer(){
  if(!mpAvailable||!selectedPlan||!offer)return;
  const sub=mpState?.subscription;
- const allowed=mpState?.configured===true&&!mpState?.checkoutBlocked&&(!sub||['cancelled','failed'].includes(sub.status)||(sub.status==='pending'&&sub.planId===offer.id));
+ const allowed=mpState?.configured===true&&!mpState?.checkoutBlocked&&(!sub||['cancelled','failed'].includes(sub.status)||(sub.status==='pending'&&sub.planId===offer.id&&(!mpLive||sub.checkoutMode==='direct')));
  $('request').hidden=true;
  $('mp-test').hidden=!registeredCard||!allowed||mpChecking;
  updateMpButton();
@@ -157,47 +157,10 @@ $('mp-recover').onclick=()=>run($('mp-recover'),async()=>{
  catch(e){await loadMp();$('request-status').textContent=e.message;}
 });
 $('mp-retry').onclick=()=>run($('mp-retry'),()=>loadMp());
-// Optional email chooser, not an authentication or membership management mechanism.
-let googleEmailInit=null,googleEmailClient=null,googleEmailBusy=false;
-function googleEmailMessage(value){const el=$('mp-google-email-status');if(el)el.textContent=value;}
-function googleEmailReset(message=''){
- googleEmailBusy=false;const button=$('mp-google-email');if(button)button.disabled=false;
- googleEmailMessage(message);
-}
-async function receiveGoogleEmail(response){
- try{
-  if(response.error||!response.access_token)throw Error('No se seleccionó una cuenta.');
-  const r=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+response.access_token},cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(10000)});
-  const data=await r.json();
-  if(!r.ok||data.email_verified!==true||typeof data.email!=='string'||!/^\S+@\S+\.\S+$/.test(data.email))throw Error('No se pudo obtener un correo confirmado.');
-  if($('mp-test').hidden||!registeredCard){googleEmailReset();return;}
-  $('mp-email').value=data.email;updateMpButton();
-  googleEmailReset('Correo seleccionado. Confirmá que coincida con tu cuenta de Mercado Pago.');
- }catch{googleEmailReset('No pudimos obtener el correo de Google. Podés ingresarlo manualmente.');}
-}
-function prepareGoogleEmail(){
- if(!mpLive||googleEmailInit||!$('mp-google-email'))return;
- googleEmailInit=(async()=>{
-  try{
-   const r=await fetch('/.netlify/functions/club-google-email-config',{cache:'no-store'}),data=await r.json();
-   if(!r.ok||!data.clientId)return;
-   if(!window.google?.accounts?.oauth2)await new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=reject;document.head.append(script);
-   });
-   googleEmailClient=window.google.accounts.oauth2.initTokenClient({client_id:data.clientId,scope:'openid email',include_granted_scopes:false,callback:receiveGoogleEmail,error_callback:()=>googleEmailReset('No se completó la selección. Podés escribir tu correo.')});
-   $('mp-google-email-wrap').hidden=false;
-  }catch{/* Keep normal checkout available if Google is unavailable. */}
- })();
-}
-if($('mp-google-email'))$('mp-google-email').onclick=()=>{
- if(!googleEmailClient||googleEmailBusy||!registeredCard||$('mp-test').hidden)return;
- googleEmailBusy=true;$('mp-google-email').disabled=true;googleEmailMessage('Elegí tu cuenta de Google.');
- try{googleEmailClient.requestAccessToken({prompt:'select_account'});}catch{googleEmailReset('No se pudo abrir Google. Ingresá tu correo manualmente.');}
-};
 function updateMpButton(){
- if(mpLive&&registeredCard&&!$('mp-test').hidden)prepareGoogleEmail();
+ // Production uses a direct plan link; email is only needed in the legacy test checkout.
  const email=$('mp-email'),accepted=$('mp-consent').checked;
- const validEmail=email.value.trim().length>0&&email.validity.valid;
+ const validEmail=mpLive||email.value.trim().length>0&&email.validity.valid;
  const enabled=mpAvailable&&registeredCard&&Boolean(offer)&&!$('mp-test').hidden&&!mpChecking&&!mpSubmitting&&accepted&&validEmail;
  $('mp-start').disabled=!enabled;
  $('mp-start').style.opacity=enabled?'1':'.45';
@@ -211,7 +174,7 @@ $('mp-start').onclick=async()=>{
  updateMpButton();if($('mp-start').disabled)return;
  mpSubmitting=true;updateMpButton();
  try{
-  const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,email:$('mp-email').value.trim(),confirm:true});
+  const d=await mpApi('create',{planId:offer.id,expectedCents:offer.priceCents,...(mpLive?{}:{email:$('mp-email').value.trim()}),confirm:true});
   try{sessionStorage.setItem('ds-club-mp-card',token);sessionStorage.setItem('ds-club-mp-plan',offer.id);}catch{}
   location.assign(d.checkoutUrl);
  }catch(e){$('mp-hint').textContent=e.message;mpSubmitting=false;await loadMp();updateMpButton();$('mp-hint').textContent=e.message;if($('mp-test').hidden)$('request-status').textContent=e.message;}
