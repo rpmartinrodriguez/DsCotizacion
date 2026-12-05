@@ -119,6 +119,19 @@ export function setupClub(api,root,{integrationRoot,onIntegrations}={}){
  }
  $('mp-test-push').onclick=()=>run($('mp-test-push'),async()=>{try{$('mp-test-result').textContent=(await mpAdmin('admin-test-push')).message;}catch(e){$('mp-test-result').textContent=e.message;}});
  $('mp-run-reconcile').onclick=()=>run($('mp-run-reconcile'),async()=>{try{const d=await mpAdmin('admin-reconcile');$('mp-reconcile-result').textContent=d.message;await load();}catch(e){$('mp-reconcile-result').textContent=e.message;}});
+ const probe=$('mp-link-probe');if(probe){probe.hidden=!mpLive;$('mp-link-inspect').onclick=()=>run($('mp-link-inspect'),async()=>{
+  const output=$('mp-link-result'),link=$('mp-link-open');output.replaceChildren();link.hidden=true;link.removeAttribute('href');
+  const user=getAuth().currentUser;if(!user){output.textContent='Iniciá sesión.';return;}
+  output.textContent='Consultando plan en Mercado Pago…';
+  try{
+   const r=await fetch('/.netlify/functions/club-mp-link-probe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({plan:$('mp-link-input').value.trim()})});
+   const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo verificar el enlace.');
+   output.replaceChildren(el('p',d.plan.name+' · '+money(d.plan.priceCents)+' / mes · '+d.plan.status),el('p','Plan verificado: '+d.plan.id),el('p','Suscripciones informadas: '+d.total+' · vinculaciones verificadas: '+d.verified.length));
+   for(const row of d.verified)output.append(el('p','Suscripción '+row.id+' · '+mpLabel(row.status)+' · ID de plan coincidente'+(row.referenceReturned?' · referencia presente':' · sin referencia')));
+   if(d.partial)output.append(el('p','Consulta parcial: no permite determinar todas las vinculaciones.'));
+   if(d.plan.status==='active'){link.href=d.plan.checkoutUrl;link.hidden=false;}
+  }catch(e){output.textContent=e.message;}
+ });}
  $('mp-check').onclick=()=>run($('mp-check'),async()=>{
   if(!mpAvailable)return;
   const user=getAuth().currentUser;if(!user)throw Error('Iniciá sesión.');
