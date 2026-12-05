@@ -31,9 +31,10 @@ export function createLoyaltyPoster({matrix,logo,url,format='a4',production=fals
  text('Sumá sellos. Disfrutá beneficios.',45,487,15,true,rose);
  text('Promociones y novedades en tu tarjeta digital.',45,508,11,false,dark);
  line(45,525,330,pink);
- text('Mostrá tu DNI en cada compra.',45,546,10,false,dark);
- if(!production)text('PRUEBA - NO USAR EN MOSTRADOR',45,563,10,true,rose);
- else text('Registro gratuito de fidelización.',45,563,10,false,dark);
+ // Helvetica 10 pt: centered using the standard font's text widths.
+ text('Solo con tu DNI, ya registramos tu compra.',114.41,546,10,false,dark);
+ if(!production)text('PRUEBA - NO USAR EN MOSTRADOR',118.89,563,10,true,rose);
+ else text('¡Gracias por ser parte!',159.985,563,10,false,dark);
  cmd.push('Q');
  const content=ascii(cmd.join('\n')+'\n');
  const stream=(dict,data)=>concat([ascii('<< '+dict+' /Length '+data.length+' >>\nstream\n'),data,ascii('\nendstream')]);
