@@ -1,4 +1,4 @@
-import {createLoyaltyPoster} from '../shared/loyalty-poster-pdf.mjs';
+import {createLoyaltyPoster} from '../shared/loyalty-poster-pdf.mjs?v=2';
 let logoPromise;
 function loadLogo(){
  if(!logoPromise)logoPromise=new Promise((resolve,reject)=>{
