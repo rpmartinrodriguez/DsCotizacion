@@ -122,6 +122,7 @@ export async function createSubscription({db,ref,origin,body,checkoutOnly=false,
   if(!p||p.priceCents!==body.expectedCents)fail(409,'El plan o precio cambió.');
   if(m.club?.status==='active'&&m.club.endAt>Date.now())fail(409,'Ya tenés una membresía vigente.');
   const old=m.clubMp;
+  if(old?.checkoutMode==='direct'&&(old.duplicateReview||old.providerPlanId&&['cancelled','failed'].includes(old.status)&&!old.linkClosed))fail(409,'El enlace anterior necesita revisión administrativa antes de iniciar otro.');
   if(old&&!['cancelled','failed'].includes(old.status)){
    if(checkoutOnly&&(!checkoutSession||old.checkoutSession!==checkoutSession))fail(409,'Ya hay una contratación vinculada. Gestioná su estado desde tu tarjeta Wallet o en el local.');
    if(old.planId===p.id&&old.priceCents===p.priceCents&&old.status==='pending'&&old.checkoutUrl){if(direct&&(old.checkoutMode!=='direct'||old.id||old.linkClosed))fail(409,'Hay una contratación anterior. Sincronizala y cancelá el intento pendiente antes de empezar de nuevo.');if(!direct&&old.payerEmail&&old.payerEmail!==email)fail(409,'El intento pendiente fue creado con otro correo. Consultá el estado o cancelalo antes de iniciar otro.');return {existing:old.checkoutUrl};}
@@ -159,6 +160,25 @@ export async function createSubscription({db,ref,origin,body,checkoutOnly=false,
  });
  return {checkoutUrl:url};
 }
+// Cancel the plan, not its subscriber: Mercado Pago documents that enrolled
+// subscribers remain active. If the API does not accept closing it, flag review.
+async function closeDirectLink({db,origin,ref,reference,providerPlanId}){
+ const a=attemptRef(db,origin,reference),path='/preapproval_plan/'+encodeURIComponent(providerPlanId);
+ let closed=false;
+ try{
+  let d=await mpFor(origin,path);verifyCollector(origin,d);if(d.id!==providerPlanId)fail(409,'Plan incorrecto.');
+  if(d.status!=='cancelled'){await mpFor(origin,path,{method:'PUT',body:{status:'cancelled'}});d=await mpFor(origin,path);verifyCollector(origin,d);}
+  closed=d.id===providerPlanId&&d.status==='cancelled';
+ }catch{/* Never infer that the link is closed from a failed request. */}
+ await db.runTransaction(async tx=>{
+  const m=(await tx.get(ref)).data(),old=(await tx.get(a)).data();
+  if(!old||old.providerPlanId!==providerPlanId)return;
+  tx.update(a,{linkClosed:closed,linkCloseCheckedAt:Date.now()});
+  if(m?.clubMp?.reference===reference)tx.update(ref,{clubMp:{...m.clubMp,linkClosed:closed}});
+ });
+ if(!closed)await sendClubNotice(db,origin,{kind:'direct-link-open',key:providerPlanId,title:'Cerrar enlace de adhesión',body:'Revisá el plan '+providerPlanId+' en Mercado Pago. El cierre automático no fue confirmado.'});
+ return closed;
+}
 export async function reconcileSubscription({db,origin,id}){
  await requireSeller(origin);
  if(!validId(id))fail(400,'Identificador inválido.');
@@ -172,7 +192,7 @@ export async function reconcileSubscription({db,origin,id}){
   if(!attempt||attempt.origin!==origin)return {ignored:true};
   const ref=db.collection('dsLoyaltyMembers'+mpSuffix(origin)).doc(attempt.memberId),m=(await tx.get(ref)).data();
   verifySubscriptionBinding(d,attempt,binding);
-  if(binding.direct&&((attempt.id&&attempt.id!==id)||!m||m.state!=='registered'||m.clubMp?.reference!==binding.reference)){
+  if(binding.direct&&((attempt.id&&attempt.id!==id)||(!attempt.id&&(!m||m.state!=='registered'||m.clubMp?.reference!==binding.reference)))){
    const duplicate=db.collection('dsClubMpDirectReviews'+mpSuffix(origin)).doc(hash(origin+'|'+id));
    tx.set(duplicate,{origin,memberId:attempt.memberId,reference:binding.reference,providerPlanId:d.preapproval_plan_id,subscriptionId:id,status:String(d.status||''),updatedAt:Date.now()},{merge:true});
    if(m?.state==='registered'&&m.clubMp?.reference===binding.reference)tx.update(ref,{clubMp:{...m.clubMp,duplicateReview:true}});
@@ -189,16 +209,37 @@ export async function reconcileSubscription({db,origin,id}){
   const returnedEmail=normalizedPayerEmail(d.payer_email);
   if(returnedEmail&&!state.payerEmail){state.payerEmail=returnedEmail;state.payerEmailSource='provider';}
   tx.update(ref,{clubMp:state});tx.update(a,{id,status,...(state.payerEmail?{payerEmail:state.payerEmail,payerEmailSource:state.payerEmailSource||'entered'}:{})});
-  return {status,memberId:ref.id,notification:status==='cancelled'?state.cancelNotice:null};
+  return {status,memberId:ref.id,closeLink:binding.direct&&!state.linkClosed&&['authorized','paused','cancelled'].includes(status),notification:status==='cancelled'?state.cancelNotice:null};
  });
+ if(result.duplicate){
+  // Stop future debits on a verified extra subscription; any payment needs
+  // manual review/refund, never transfer it to another member automatically.
+  if(['authorized','paused','pending'].includes(d.status)){
+   try{
+    await mpFor(origin,'/preapproval/'+encodeURIComponent(id),{method:'PUT',body:{status:'cancelled'}});
+    const confirmed=await mpFor(origin,'/preapproval/'+encodeURIComponent(id));verifyCollector(origin,confirmed);
+    if(confirmed.id===id&&confirmed.preapproval_plan_id===d.preapproval_plan_id&&confirmed.status==='cancelled')await db.collection('dsClubMpDirectReviews'+mpSuffix(origin)).doc(hash(origin+'|'+id)).set({status:'cancelled',renewalCancelled:true},{merge:true});
+   }catch{/* Alert remains open; admin must review. */}
+  }
+ }
+ if(result.closeLink)await closeDirectLink({db,origin,ref:db.collection('dsLoyaltyMembers'+mpSuffix(origin)).doc(result.memberId),reference:binding.reference,providerPlanId:d.preapproval_plan_id});
  if(result.status==='cancelled'&&result.memberId)await tryClubWallet({db,origin,ref:db.collection('dsLoyaltyMembers'+mpSuffix(origin)).doc(result.memberId)});
  await sendClubNotice(db,origin,result.notification);
  return result;
 }
 export async function cancelSubscription({db,ref,origin}){
  const m=(await ref.get()).data(),s=m?.clubMp;
- if(m?.origin!==origin||m.state!=='registered'||!validId(s?.id))fail(409,'No hay suscripción vinculada.');
+ if(m?.origin!==origin||m.state!=='registered'||!s)fail(409,'No hay suscripción vinculada.');
  await requireSeller(origin);
+ if(s.checkoutMode==='direct'&&!s.id){
+  if(!validId(s.providerPlanId))fail(409,'La creación del enlace requiere revisión administrativa.');
+  if(!await closeDirectLink({db,origin,ref,reference:s.reference,providerPlanId:s.providerPlanId}))fail(409,'Mercado Pago no confirmó el cierre del enlace. Cancelá el plan en su panel y sincronizá.');
+  const page=await mpFor(origin,'/preapproval/search?preapproval_plan_id='+encodeURIComponent(s.providerPlanId)+'&limit=20&offset=0');
+  if(!Array.isArray(page.results)||page.paging?.total!==0||page.results.length!==0)fail(409,'Hay adhesiones o la búsqueda no fue completa. Sincronizá antes de cancelar.');
+  await db.runTransaction(async tx=>{const a=attemptRef(db,origin,s.reference),m=(await tx.get(ref)).data(),old=(await tx.get(a)).data();if(m?.clubMp?.reference!==s.reference||m.clubMp.id||old?.id||!m.clubMp.linkClosed)fail(409,'El intento cambió. Sincronizá.');tx.update(ref,{clubMp:{...m.clubMp,status:'cancelled',nextPaymentAt:null}});tx.update(a,{status:'cancelled'});});
+  return {status:'cancelled'};
+ }
+ if(!validId(s.id))fail(409,'No hay suscripción vinculada.');
  const a=(await attemptRef(db,origin,s.reference).get()).data();
  if(!a||a.origin!==origin||a.memberId!==ref.id||a.id!==s.id)fail(409,'No se pudo verificar la titularidad de la suscripción.');
  const path='/preapproval/'+encodeURIComponent(s.id),provider=await mpFor(origin,path);
