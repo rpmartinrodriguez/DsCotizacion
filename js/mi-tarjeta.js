@@ -8,7 +8,7 @@ if(mpLive){$('mp-test').querySelector('h3').textContent='Contratación mensual';
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
 const status=t=>{$('status').textContent=t;};
 const dateParts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
-$('birthdate').max=dateParts.year+'-'+dateParts.month+'-'+dateParts.day;$('existing-birthdate').max=$('birthdate').max;
+$('birthdate').max=dateParts.year+'-'+dateParts.month+'-'+dateParts.day;
 let walletUrl='',walletReady=false,preparing=false,catalog=null,catalogBusy=false,activeClub=false;
 async function api(action,data={}){
  const r=await fetch('/.netlify/functions/fidelizacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...data})});
@@ -42,7 +42,7 @@ $('optout').onclick=()=>run($('optout'),async()=>{await api('opt-out');await loa
 $('apple').onclick=()=>{if($('apple').hidden||!token)return;const form=document.createElement('form');form.method='POST';form.action='/.netlify/functions/apple-wallet-issue';const field=document.createElement('input');field.type='hidden';field.name='token';field.value=token;form.append(field);document.body.append(form);form.submit();};
 $('refresh').onclick=()=>run($('refresh'),load);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('card').hidden)load().catch(error);});
-if(checkoutOnly){registeredCard=true;$('register').hidden=true;status('Consultando la contratación…');}else if(publicEntry&&new URLSearchParams(location.search).has('club')){status('No se encontró el acceso personal. Volvé a abrir el enlace desde tu tarjeta de Google Wallet.');}else if(publicEntry){$('register').hidden=false;status(selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(validPortalToken(token))load().catch(error);else status('Enlace privado inválido.');
+if(checkoutOnly){registeredCard=true;$('register').hidden=true;status('Consultando la contratación…');}else if(publicEntry&&!selectedPlan&&new URLSearchParams(location.search).has('club')){status('No se encontró el acceso personal. Volvé a abrir el enlace desde tu tarjeta de Google Wallet.');}else if(publicEntry){$('register').hidden=Boolean(mpAvailable&&selectedPlan);status(mpAvailable&&selectedPlan?'Ingresá tu DNI para continuar.':selectedPlan?'Completá tus datos para solicitar la membresía.':'Completá tus datos para obtener tu tarjeta.');}else if(validPortalToken(token))load().catch(error);else status('Enlace privado inválido.');
 
 function renderCatalog(){
  const panel=$('club-catalog');panel.hidden=!mpAvailable||!registeredCard;if(panel.hidden)return;document.body.classList.toggle('club-catalog-entry',catalogEntry&&!activeClub);
@@ -72,7 +72,7 @@ $('catalog-retry').onclick=()=>loadCatalog();
 function renderOffer(){
  if(!selectedPlan)return;
  $('offer').hidden=false;
- $('existing').hidden=registeredCard;
+ $('existing').hidden=registeredCard||!publicEntry||!mpAvailable||!offer;
  $('request').hidden=mpAvailable||!registeredCard||!offer;
  if(mpAvailable){$('offer-note').textContent='Débito mensual automático mediante Mercado Pago. Los beneficios se activan únicamente después de confirmar el pago'+(mpTest?' de prueba.':'.');}
  if(!offer){$('mp-test').hidden=true;$('request-status').textContent=offerError||'Consultando plan…';return;}
@@ -101,21 +101,32 @@ $('request').onclick=()=>run($('request'),async()=>{
  try{const d=await api('club-request',{planId:offer.id,expectedCents:offer.priceCents,confirm:true});currentRequest=d.clubRequest;renderOffer();}
  catch(e){await loadOffer();$('request-status').textContent=e.message;}
 });
-$('existing-toggle').onclick=()=>{$('existing-form').hidden=false;$('existing-toggle').hidden=true;$('register').hidden=true;$('existing-dni').focus();};
-$('existing-back').onclick=()=>{$('existing-form').hidden=true;$('existing-toggle').hidden=false;$('register').hidden=false;$('existing-result').textContent='';};
-$('existing-form').onsubmit=e=>{e.preventDefault();const b=$('existing-open');if(b.disabled)return;b.disabled=true;$('existing-result').textContent='Verificando datos…';
- (async()=>{try{
-  const d=await mpApi('identify',{dni:$('existing-dni').value,phone:$('existing-phone').value,birthdate:$('existing-birthdate').value});
-  if(!isCheckoutToken(d.token))throw Error('No se pudo identificar la tarjeta.');
-  token=d.token;checkoutOnly=true;registeredCard=true;$('register').hidden=true;$('existing-form').reset();$('existing').hidden=true;
-  status('Cliente identificado. Conservás tu tarjeta y tus sellos.');renderOffer();await loadMp();$('mp-email').focus();
- }catch(e){$('existing-result').textContent=e.message;}finally{b.disabled=false;}})();
+let pendingIdentity=null;
+function resetIdentity(){
+ pendingIdentity=null;token='';$('existing-form').hidden=false;$('existing-confirm').hidden=true;$('existing-change').hidden=true;$('register').hidden=true;$('dni').readOnly=false;$('existing-result').textContent='';$('existing-name').textContent='';$('existing-dni').focus();
+}
+$('existing-back').onclick=resetIdentity;
+$('existing-change').onclick=resetIdentity;
+$('existing-form').onsubmit=async e=>{
+ e.preventDefault();const b=$('existing-open');if(b.disabled||!offer)return;b.disabled=true;pendingIdentity=null;$('existing-result').textContent='Buscando tu tarjeta…';
+ try{
+  const dni=$('existing-dni').value.trim(),d=await mpApi('identify',{dni});
+  $('existing-result').textContent='';$('existing-form').hidden=true;
+  if(d.found===false){$('dni').value=dni;$('dni').readOnly=true;$('register').hidden=false;$('existing-change').hidden=false;$('existing-result').textContent='Todavía no tenés tarjeta. Completá tu registro una sola vez.';status('Creá tu tarjeta para continuar con el Club.');$('name').focus();return;}
+  if(d.found!==true||!isCheckoutToken(d.token))throw Error('No se pudo identificar la tarjeta.');
+  pendingIdentity=d.token;$('existing-name').textContent=d.displayName||'Cliente registrado';$('existing-confirm').hidden=false;$('existing-yes').focus();
+ }catch(e){$('existing-form').hidden=false;$('existing-result').textContent=e.message;}finally{b.disabled=false;}
+};
+$('existing-yes').onclick=async()=>{
+ if(!pendingIdentity)return;
+ token=pendingIdentity;pendingIdentity=null;checkoutOnly=true;registeredCard=true;$('register').hidden=true;$('existing-form').reset();$('existing').hidden=true;$('existing-name').textContent='';
+ status('¡Listo! Conservás tu tarjeta y tus sellos.');renderOffer();await loadMp();if(!$('mp-test').hidden)$('mp-email').focus();
 };
 if(selectedPlan){renderOffer();loadOffer();if(checkoutOnly)loadMp();}
 
 async function mpApi(action,data={}){
  const r=await fetch('/.netlify/functions/club-mp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...data})});
- const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'No se pudo consultar Mercado Pago.');return d;
+ const d=await r.json();if(!r.ok||!d.ok)throw Object.assign(Error(d.message||'No se pudo consultar Mercado Pago.'),{status:r.status});return d;
 }
 function renderMpOffer(){
  if(!mpAvailable||!selectedPlan||!offer)return;
@@ -126,18 +137,18 @@ function renderMpOffer(){
  updateMpButton();
  $('mp-recover').hidden=!registeredCard||mpChecking||mpState?.connected!==true||sub?.status!=='creating';
  $('mp-retry').hidden=!registeredCard||mpChecking||(!mpError&&mpState?.configured!==false);
- $('request-status').textContent=!registeredCard?'Registrate o usá tu tarjeta existente para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?(mpState.connected===true&&mpState.enabled===false?'Las contrataciones todavía están deshabilitadas. No es un error de conexión.':'No se pudo verificar la conexión con Mercado Pago. Reintentá o consultá en el local.'):allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':mpState?.checkoutBlocked?'Ya hay una contratación vinculada a tu tarjeta. Consultá su estado desde Google Wallet o en el local.':sub?.status==='creating'?'Hay un intento sin confirmar. Recuperalo antes de volver a contratar. No implica que hayas pagado.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
+ $('request-status').textContent=!registeredCard?'Ingresá tu DNI para continuar.':mpChecking||!mpState&&!mpError?'Verificando conexión con Mercado Pago…':mpError|| (mpState?.configured===false?(mpState.connected===true&&mpState.enabled===false?'Las contrataciones todavía están deshabilitadas. No es un error de conexión.':'No se pudo verificar la conexión con Mercado Pago. Reintentá o consultá en el local.'):allowed?'Confirmá el débito mensual para continuar a Mercado Pago.':mpState?.checkoutBlocked?(params.has('mpReturn')?'Si completaste la contratación, la membresía se activará cuando Mercado Pago confirme el pago. Consultá tu tarjeta para ver el estado.':'Ya existe una membresía o contratación vinculada a ese DNI. Gestionala desde tu tarjeta Wallet o en el local.'):sub?.status==='creating'?'Hay un intento sin confirmar. Recuperalo antes de volver a contratar. No implica que hayas pagado.':'Ya tenés una contratación registrada. Consultá el estado de tu suscripción debajo.');
 }
 async function loadMp(sync=false){
  if(!mpAvailable||!registeredCard||mpChecking)return;
- mpChecking=true;mpError='';$('mp-status').hidden=checkoutOnly;renderMpOffer();
+ mpChecking=true;mpError='';$('mp-status').hidden=checkoutOnly;$('checkout-result').hidden=true;renderMpOffer();
  try{
   if(sync&&!checkoutOnly)await mpApi('sync');
   mpState=await mpApi('status');const s=mpState.subscription;
   const names={failed:'Intento no completado · Podés volver a contratar',creating:'Intento sin confirmar',pending:'Pendiente de autorización',authorized:'Débito autorizado',paused:'Pausada',cancelled:'Cancelada',review:'Requiere revisión'};
   $('mp-state').textContent=s?s.planName+' · '+(names[s.status]||s.status)+(s.lastPaymentStatus?' · Último pago: '+s.lastPaymentStatus:''):'Sin suscripción vinculada.';
   $('mp-cancel').hidden=checkoutOnly||!s||!['pending','authorized','paused'].includes(s.status);
- }catch(e){mpError=e.message;$('mp-state').textContent=e.message;if(checkoutOnly){$('checkout-result').hidden=false;$('checkout-result').textContent=e.message;}}
+ }catch(e){mpError=e.message;$('mp-state').textContent=e.message;if(checkoutOnly){$('checkout-result').hidden=false;$('checkout-result').textContent=e.message;if(e.status===403){const a=document.createElement('a');a.textContent=' Volver a identificarme';a.href=location.pathname+'?plan='+encodeURIComponent(selectedPlan||'');$('checkout-result').append(a);}}}
  finally{mpChecking=false;renderMpOffer();}
 }
 $('mp-recover').onclick=()=>run($('mp-recover'),async()=>{
