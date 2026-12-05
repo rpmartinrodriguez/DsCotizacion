@@ -42,6 +42,6 @@ export async function resolveCheckout({db,origin,token,now=Date.now()}){
  return idx?.memberId===ref.id?ref:null;
 }
 export function checkoutBlocked(m,now=Date.now(),session=''){
- const sub=m?.clubMp,ownPending=Boolean(session&&sub?.checkoutSession===session&&sub.status==='pending'&&sub.checkoutUrl);
- return Boolean(m?.club?.status==='active'&&m.club.endAt>now||sub&&!['cancelled','failed'].includes(sub.status)&&!ownPending);
+ const sub=m?.clubMp,ownPending=Boolean(session&&sub?.checkoutSession===session&&sub.status==='pending'&&sub.checkoutUrl&&(sub.checkoutMode!=='direct'||!sub.id&&!sub.linkClosed));
+ return Boolean(sub?.checkoutMode==='direct'&&(sub.duplicateReview||sub.providerPlanId&&['cancelled','failed'].includes(sub.status)&&!sub.linkClosed)||m?.club?.status==='active'&&m.club.endAt>now||sub&&!['cancelled','failed'].includes(sub.status)&&!ownPending);
 }
